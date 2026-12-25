@@ -4375,7 +4375,7 @@ try{
 <script id="dan-cloud-client">
 /* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
 const DAN_GITHUB_CONFIG_URLS=['https://vyjgfr26-ux.github.io/dukani-erp/server.json','https://raw.githubusercontent.com/vyjgfr26-ux/dukani-erp/main/server.json'];
-const DAN_FALLBACK_SERVER='https://8088-cb-bd7f258623df.simularbox.app';
+const DAN_FALLBACK_SERVER='https://fanjan.wisp.uno';
 const DAN_ORIGIN_SERVER=(()=>{try{const o=String(location.origin||'');return /^https?:\/\//i.test(o)&&!/^https?:\/\/(?:[^/]+\.)?github\.io(?::|$)/i.test(o)&&!/^https?:\/\/appassets\.androidplatform\.net(?::|$)/i.test(o)?o:''}catch{return ''}})();
 const DAN_LOCAL_SERVER=DAN_ORIGIN_SERVER||DAN_FALLBACK_SERVER;
 const DAN_CLOUD_CONFIG={url:DAN_LOCAL_SERVER,anonKey:'local-dukani-server-key-000000000000000000'};
