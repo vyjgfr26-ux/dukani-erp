@@ -4390,7 +4390,7 @@ async function danCloudEnsureServerUrl(force=false){
 }
 function danCloudResolveUrl(url){const value=String(url||'');if(!value)return '';if(/^(?:https?:)?\/\//i.test(value)||/^data:/i.test(value))return value;if(value.startsWith('/'))return String(DAN_CLOUD_CONFIG.url||'').replace(/\/+$/,'')+value;return value}
 async function danCloudUploadFile(file,collection='productFiles',fileName=''){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى الخادم.');
+  if(!danCloudAccessToken)throw Error('يلزم تسجيل الدخول إلى الخادم.');
   const name=String(fileName||file?.name||'file');
   const requestUpload=async base=>{
     try{
@@ -4452,7 +4452,7 @@ async function danCloudFetch(path,options={},token=danCloudAccessToken){
     else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
     else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
     else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
-    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;throw error
+    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;error.body=body;throw error
   }
   return body
 }
@@ -4519,11 +4519,12 @@ function danCloudCleanPayload(value){
   }
   return value
 }
-async function danCloudPublishSnapshot(records){
+async function danCloudPublishSnapshot(records,baseRevision){
   if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
   const clean=danCloudCleanPayload(records);
-  await danCloudGateway('publish',{records:clean});
-  return true
+  const payload={records:clean};
+  if(baseRevision!==undefined&&baseRevision!==null&&Number.isFinite(+baseRevision))payload.baseRevision=+baseRevision;
+  return await danCloudGateway('publish',payload)
 }
 async function danCloudManageEmployee(employee){
   return danCloudGateway('employee',{employee})
@@ -4537,6 +4538,11 @@ async function danCloudEmployeeLogin(identity,password){
 async function danCloudRefreshSnapshot(){
   const result=await danCloudGateway('snapshot');
   if(!Array.isArray(result?.records))throw Error('بيانات الخادم غير صالحة.');
+  return result
+}
+async function danCloudPullChanges(after=0){
+  const result=await danCloudGateway('changes',{after:Number(after)||0});
+  if(!Array.isArray(result?.changes))throw Error('بيانات تغييرات الخادم غير صالحة.');
   return result
 }
 </script>
@@ -4869,25 +4875,7 @@ async function employeeCloudAutoLogin(saved){
 }
 async function employeeCloudRefresh(silent=false){
   if(!authLogged)return false;
-  try{
-    let response;
-    try{response=await danCloudRefreshSnapshot()}
-    catch(error){
-      if(!employeeCloudAuthError(error))throw error;
-      await employeeCloudRefreshAccessToken();
-      response=await danCloudRefreshSnapshot()
-    }
-    const account=employeeCloudApply(response);
-    try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify(account))}catch{}
-    if(!employeePageAllowed(tab))tab='home';
-    if(sharedSyncCanRerender())render();
-    if(!silent){$('msg').textContent='تم تحديث البيانات من السحابة.';}
-    return true
-  }catch(error){
-    if(employeeCloudAuthError(error)){authLock('انتهت الجلسة أو أُوقف الحساب. سجّل الدخول للمتابعة.');return false}
-    if(!silent)$('msg').textContent=error?.message||'تعذّر تحديث البيانات من السحابة.';
-    return false
-  }
+  return await employeeCloudSyncCycle(silent)
 }
 function authUnlock(account){
   authLogged=true;
@@ -4899,8 +4887,10 @@ function authUnlock(account){
   if(!employeePageAllowed(tab))tab='home';
   $('msg').textContent='';
   render();
+  if(employeeEdition)employeeCloudStartAutoSync();
 }
 function authLock(notice=''){
+  if(employeeEdition)employeeCloudStopAutoSync();
   authLogged=false;employeeProfile=null;refreshEmployeePermSet();
   try{localStorage.removeItem(employeeCloudSessionKey);localStorage.removeItem(authSessionKey);localStorage.removeItem(employeeAuthStorageKey)}catch{}
   danCloudAccessToken='';danCloudUser=null;
@@ -13463,13 +13453,139 @@ function pullSharedSyncFromNative(){
   return applySharedSyncPayload(payload)
 }
 if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{if(employeeEdition){if(authLogged)employeeCloudRefresh(true)}else if(ready)pullSharedSyncFromNative()};
+const employeeCloudOutboxBase='dukani.employee.cloud.outbox.v1';
+let employeeCloudPushTimer=0,employeeCloudAutoTimer=0,employeeCloudSyncing=false,employeeCloudLastSyncAt='';
+function employeeCloudOutboxKey(){
+  const id=String(employeeProfile?.user?.id||'').trim();
+  return id?employeeCloudOutboxBase+'.'+id:''
+}
+function employeeCloudOutboxRead(){
+  const key=employeeCloudOutboxKey();if(!key)return [];
+  try{const saved=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(saved)?saved.filter(item=>item&&item.clientChangeId&&item.recordId):[]}catch{return []}
+}
+function employeeCloudOutboxWrite(list){
+  const key=employeeCloudOutboxKey();if(!key)return false;
+  try{
+    if(Array.isArray(list)&&list.length)localStorage.setItem(key,JSON.stringify(list));
+    else localStorage.removeItem(key);
+    return true
+  }catch{return false}
+}
+function employeeCloudChangeId(){return 'emp-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)}
+function employeeCloudQueueChanges(previous,next){
+  if(!employeeEdition||!authLogged||!employeeProfile?.user?.id)return 0;
+  const prevMap=new Map((Array.isArray(previous)?previous:[]).filter(record=>record&&record.id).map(record=>[String(record.id),record]));
+  const nextMap=new Map((Array.isArray(next)?next:[]).filter(record=>record&&record.id).map(record=>[String(record.id),record]));
+  let outbox=employeeCloudOutboxRead();
+  let added=0;
+  const pushChange=(recordId,op,record)=>{
+    if(!recordId||recordId==='settings'||recordId.startsWith('settings'))return;
+    for(let i=outbox.length-1;i>=0;i--)if(String(outbox[i].recordId)===recordId)outbox.splice(i,1);
+    outbox.push({clientChangeId:employeeCloudChangeId(),recordId,op,record,createdAt:new Date().toISOString()});added++
+  };
+  for(const [id,record] of nextMap){
+    if(id==='settings'||id.startsWith('settings'))continue;
+    const old=prevMap.get(id);
+    if(!old||JSON.stringify(old)!==JSON.stringify(record))pushChange(id,'upsert',record)
+  }
+  for(const [id,old] of prevMap){
+    if(nextMap.has(id)||id==='settings'||id.startsWith('settings'))continue;
+    pushChange(id,'delete',old||{id})
+  }
+  if(added)employeeCloudOutboxWrite(outbox);
+  return added
+}
+function employeeCloudStopAutoSync(){
+  clearInterval(employeeCloudAutoTimer);clearTimeout(employeeCloudPushTimer);
+  employeeCloudAutoTimer=0;employeeCloudPushTimer=0
+}
+function employeeCloudStartAutoSync(){
+  employeeCloudStopAutoSync();
+  if(!employeeEdition||!authLogged)return;
+  employeeCloudAutoTimer=setInterval(()=>{
+    if(document.hidden||!authLogged)return;
+    employeeCloudSyncCycle(true).catch(()=>{})
+  },12000);
+  if(employeeCloudOutboxRead().length)employeeCloudScheduleSync(500)
+}
+function employeeCloudScheduleSync(delay=900){
+  if(!employeeEdition||!authLogged)return;
+  clearTimeout(employeeCloudPushTimer);
+  employeeCloudPushTimer=setTimeout(()=>{employeeCloudPushTimer=0;employeeCloudSyncCycle(true).catch(()=>{})},delay)
+}
+async function employeeCloudPushOutbox(){
+  const outbox=employeeCloudOutboxRead();
+  if(!outbox.length)return {applied:0,rejected:0,remaining:0,rejectedItems:[]};
+  const batch=outbox.slice(0,200).map(({clientChangeId,recordId,op,record})=>({clientChangeId,recordId,op,record}));
+  const call=()=>danCloudGateway('change',{changes:batch});
+  let result;
+  try{result=await call()}
+  catch(error){
+    if(!employeeCloudAuthError(error))throw error;
+    await employeeCloudRefreshAccessToken();
+    result=await call()
+  }
+  const appliedIds=new Set(Array.isArray(result?.applied)?result.applied.map(String):[]);
+  const rejectedItems=Array.isArray(result?.rejected)?result.rejected:[];
+  const rejectedIds=new Set(rejectedItems.map(item=>String(item?.clientChangeId||'')).filter(Boolean));
+  const doneIds=new Set([...appliedIds,...rejectedIds]);
+  const current=employeeCloudOutboxRead();
+  const remaining=current.filter(item=>!doneIds.has(String(item.clientChangeId)));
+  if(remaining.length!==current.length)employeeCloudOutboxWrite(remaining);
+  return {applied:appliedIds.size,rejected:rejectedItems.length,remaining:remaining.length,rejectedItems}
+}
+async function employeeCloudPushPending(){
+  let totalApplied=0,rejectedItems=[];
+  for(let i=0;i<10;i++){
+    const pending=employeeCloudOutboxRead();
+    if(!pending.length)break;
+    const result=await employeeCloudPushOutbox();
+    totalApplied+=result.applied;rejectedItems=rejectedItems.concat(result.rejectedItems||[]);
+    if(!result.applied&&!result.rejected)break
+  }
+  return {applied:totalApplied,rejected:rejectedItems}
+}
+async function employeeCloudSyncCycle(silent=true){
+  if(!employeeEdition||!authLogged||employeeCloudSyncing)return false;
+  employeeCloudSyncing=true;
+  try{
+    await employeeCloudPushPending();
+    if(employeeCloudOutboxRead().length)await employeeCloudPushPending();
+    if(employeeCloudOutboxRead().length)return false;
+    let response;
+    try{response=await danCloudRefreshSnapshot()}
+    catch(error){
+      if(!employeeCloudAuthError(error))throw error;
+      await employeeCloudRefreshAccessToken();
+      response=await danCloudRefreshSnapshot()
+    }
+    const nextRecords=Array.isArray(response?.records)?response.records:[];
+    const changedText=JSON.stringify(nextRecords)!==snapshot;
+    const beforeProfile=employeeProfile?JSON.stringify(employeeCloudProfile(response?.profile||{})):'';
+    const account=employeeCloudApply(response);
+    try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify(account))}catch{}
+    const afterProfile=JSON.stringify(employeeCloudProfile(response?.profile||{}));
+    employeeCloudLastSyncAt=new Date().toISOString();
+    if(!employeePageAllowed(tab))tab='home';
+    if((changedText||beforeProfile!==afterProfile)&&sharedSyncCanRerender())render();
+    if(!silent)$('msg').textContent='تم تحديث البيانات من السحابة.';
+    return true
+  }catch(error){
+    if(employeeCloudAuthError(error)){authLock('انتهت الجلسة أو أُوقف الحساب. سجّل الدخول للمتابعة.');return false}
+    if(!silent)$('msg').textContent=error?.message||'تعذّر تحديث البيانات من السحابة.';
+    return false
+  }finally{employeeCloudSyncing=false}
+}
 function commit(next){
   if(!ready)return false;
+  const previous=items;
   try{
     if(localStorage.getItem(storageKey)!==snapshot){warn('تغيّرت البيانات في نافذة أخرى. أعد فتح الصفحة لتحديثها.');return false}
     const text=JSON.stringify(next);localStorage.setItem(storageKey,text);snapshot=text;
   }catch{warn('تعذّر الحفظ على الجهاز. تحقق من مساحة التخزين وسماح المتصفح بالحفظ.');return false}
-  items=next;armed='';$('msg').textContent='';writeSharedSyncPayload();queueMicrotask(()=>{if(typeof syncOwnerNotifications==='function')syncOwnerNotifications()});return true
+  items=next;armed='';$('msg').textContent='';writeSharedSyncPayload();queueMicrotask(()=>{if(typeof syncOwnerNotifications==='function')syncOwnerNotifications()});
+  if(employeeEdition&&authLogged){const queued=employeeCloudQueueChanges(previous,next);if(queued)employeeCloudScheduleSync(700)}
+  return true
 }
 const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const nextCode=type=>items.reduce((n,x)=>x.type===type?Math.max(n,+x.num||0):n,0)+1;
@@ -14386,7 +14502,13 @@ addEventListener('offline',syncNetworkState);
 syncIconLabels(document);
 syncNetworkState();
 applyTheme();
-if(employeeEdition){local();authBoot();}else{const restored=authBoot();local();if(restored)authUnlock();}
+if(employeeEdition){
+  local();authBoot();
+  if(typeof window!=='undefined'){
+    addEventListener('online',()=>{if(authLogged)employeeCloudSyncCycle(true).catch(()=>{})});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&authLogged)employeeCloudSyncCycle(true).catch(()=>{})})
+  }
+}else{const restored=authBoot();local();if(restored)authUnlock();}
 if(typeof danCloudEnsureServerUrl==='function')danCloudEnsureServerUrl().then(()=>{if(danCloudServerUpdated&&ready&&typeof render==='function')render()}).catch(()=>{});
 </script>
 <script id="sheetjs-mini">

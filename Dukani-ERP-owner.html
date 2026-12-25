@@ -4409,7 +4409,7 @@ async function danCloudEnsureServerUrl(force=false){
 }
 function danCloudResolveUrl(url){const value=String(url||'');if(!value)return '';if(/^(?:https?:)?\/\//i.test(value)||/^data:/i.test(value))return value;if(value.startsWith('/'))return String(DAN_CLOUD_CONFIG.url||'').replace(/\/+$/,'')+value;return value}
 async function danCloudUploadFile(file,collection='productFiles',fileName=''){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى الخادم.');
+  if(!danCloudAccessToken)throw Error('يلزم تسجيل الدخول إلى الخادم.');
   const name=String(fileName||file?.name||'file');
   const requestUpload=async base=>{
     try{
@@ -4471,7 +4471,7 @@ async function danCloudFetch(path,options={},token=danCloudAccessToken){
     else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
     else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
     else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
-    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;throw error
+    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;error.body=body;throw error
   }
   return body
 }
@@ -4538,11 +4538,12 @@ function danCloudCleanPayload(value){
   }
   return value
 }
-async function danCloudPublishSnapshot(records){
+async function danCloudPublishSnapshot(records,baseRevision){
   if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
   const clean=danCloudCleanPayload(records);
-  await danCloudGateway('publish',{records:clean});
-  return true
+  const payload={records:clean};
+  if(baseRevision!==undefined&&baseRevision!==null&&Number.isFinite(+baseRevision))payload.baseRevision=+baseRevision;
+  return await danCloudGateway('publish',payload)
 }
 async function danCloudManageEmployee(employee){
   return danCloudGateway('employee',{employee})
@@ -4556,6 +4557,11 @@ async function danCloudEmployeeLogin(identity,password){
 async function danCloudRefreshSnapshot(){
   const result=await danCloudGateway('snapshot');
   if(!Array.isArray(result?.records))throw Error('بيانات الخادم غير صالحة.');
+  return result
+}
+async function danCloudPullChanges(after=0){
+  const result=await danCloudGateway('changes',{after:Number(after)||0});
+  if(!Array.isArray(result?.changes))throw Error('بيانات تغييرات الخادم غير صالحة.');
   return result
 }
 </script>
@@ -4720,9 +4726,12 @@ function authBoot(){
   authLogged=false;if(main){main.inert=true;main.setAttribute('aria-hidden','true')};document.querySelector('#nav')?.setAttribute('inert','');if(screen)screen.hidden=false;authRender('login');
   return false
 }
-let ownerCloud={connected:false,email:'',busy:false,syncing:false,resuming:false,message:'',error:'',lastSyncAt:''};
-let ownerCloudPublishTimer=0,ownerCloudEmployeeTimer=0;
+let ownerCloud={connected:false,email:'',busy:false,syncing:false,resuming:false,message:'',error:'',lastSyncAt:'',revision:null,cursor:0};
+let ownerCloudPublishTimer=0,ownerCloudEmployeeTimer=0,ownerCloudRemoteBusy=false,ownerCloudPublishing=false,ownerCloudAutoTimer=0;
 const ownerCloudEmployeesKey='dukani.owner.cloud.employees.v1';
+const ownerCloudCursorKey='dukani.owner.cloud.cursor.v1';
+function ownerCloudCursorRead(){try{const value=Math.floor(+localStorage.getItem(ownerCloudCursorKey)||0);return Number.isFinite(value)&&value>0?value:0}catch{return 0}}
+function ownerCloudCursorWrite(value){try{localStorage.setItem(ownerCloudCursorKey,String(Math.max(0,Math.floor(+value||0))))}catch{}}
 function ownerCloudSettings(list){
   const source=Array.isArray(list)?list:[];
   return source.find(record=>record&&record.id==='settings')||{};
@@ -4821,7 +4830,30 @@ function ownerCloudCloudHasBusiness(list){
 }
 async function cloudPublishInternal(silent=false){
   if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
-  await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
+  if(ownerCloudPublishing)return false;
+  ownerCloudPublishing=true;
+  let attempts=0;
+  try{
+    while(true){
+      attempts++;
+      try{
+        const result=await ownerCloudAuthed(()=>danCloudPublishSnapshot(items,ownerCloud.revision));
+        if(result&&result.revision!==undefined&&Number.isFinite(+result.revision))ownerCloud.revision=+result.revision;
+        break
+      }catch(error){
+        if(error?.status===409&&error.body?.conflict&&attempts<=4){
+          const changes=Array.isArray(error.body.changes)?error.body.changes:[];
+          ownerApplyRemoteChanges(changes,false);
+          const serverRev=Number(error.body.revision);
+          if(Number.isFinite(serverRev))ownerCloud.revision=serverRev;
+          const maxSeq=changes.reduce((m,c)=>Math.max(m,+(c?.seq||0)),0);
+          if(maxSeq>ownerCloud.cursor){ownerCloud.cursor=maxSeq;ownerCloudCursorWrite(ownerCloud.cursor)}
+          continue
+        }
+        throw error
+      }
+    }
+  }finally{ownerCloudPublishing=false}
   ownerCloud.error='';
   ownerCloud.lastSyncAt=new Date().toISOString();
   if(!silent)ownerCloud.message='تم نشر البيانات إلى السحابة.';
@@ -4930,6 +4962,67 @@ function applyOwnerCloudRecords(records){
   }
   return true
 }
+function ownerApplyRemoteChanges(changes,shouldRender=true){
+  if(!Array.isArray(changes)||!changes.length)return false;
+  const map=new Map((Array.isArray(items)?items:[]).filter(record=>record&&record.id).map(record=>[String(record.id),record]));
+  let changed=false;
+  for(const change of changes){
+    if(!change||typeof change!=='object')continue;
+    const id=String(change.recordId||'');
+    if(!id||id==='settings')continue;
+    if(change.op==='delete'){
+      if(map.delete(id))changed=true
+    }else if(change.op==='upsert'&&change.record&&typeof change.record==='object'){
+      map.set(id,{...change.record,id});changed=true
+    }
+  }
+  if(!changed)return false;
+  const next=[...map.values()];
+  const text=JSON.stringify(next);
+  if(text===snapshot)return false;
+  try{localStorage.setItem(storageKey,text)}catch{warn('تعذّر حفظ تعديلات الموظفين على الجهاز.');return false}
+  snapshot=text;items=next;ready=true;
+  try{writeSharedSyncPayload()}catch{}
+  if(authLogged){
+    if(shouldRender&&sharedSyncCanRerender())render();
+    else if(shouldRender)updateOwnerCloudStatus();
+  }
+  return true
+}
+async function ownerCloudPullEmployeeChanges(shouldRender=true){
+  let result=await ownerCloudAuthed(()=>danCloudPullChanges(ownerCloud.cursor));
+  if(Number(result?.revision)<ownerCloud.cursor){
+    ownerCloud.cursor=0;ownerCloudCursorWrite(0);
+    result=await ownerCloudAuthed(()=>danCloudPullChanges(0))
+  }
+  const changes=Array.isArray(result?.changes)?result.changes:[];
+  const changed=changes.length?ownerApplyRemoteChanges(changes,shouldRender):false;
+  const maxSeq=changes.reduce((m,c)=>Math.max(m,+(c?.seq||0)),0);
+  if(maxSeq>ownerCloud.cursor){ownerCloud.cursor=maxSeq;ownerCloudCursorWrite(ownerCloud.cursor)}
+  const rev=Number(result?.revision);
+  if(Number.isFinite(rev))ownerCloud.revision=rev;
+  return {changed,changes,revision:Number.isFinite(rev)?rev:ownerCloud.revision}
+}
+async function ownerCloudSyncRemote(silent=true){
+  if(!ownerCloud.connected||!ready||!authLogged||ownerCloud.busy||ownerCloud.resuming||ownerCloudRemoteBusy||ownerCloudPublishing)return false;
+  if(document.querySelector('dialog[open]')||!sharedSyncCanRerender())return false;
+  ownerCloudRemoteBusy=true;
+  try{
+    const result=await ownerCloudPullEmployeeChanges(true);
+    if(!result.changes.length)return false;
+    if(result.changed){
+      await cloudPublishInternal(true);
+      ownerCloud.message='تم استلام تعديلات الموظفين ومزامنتها.';
+      ownerCloud.error='';
+      ownerCloud.lastSyncAt=new Date().toISOString();
+      if(sharedSyncCanRerender())render();else updateOwnerCloudStatus();
+    }
+    return true
+  }catch(error){
+    if(!silent){ownerCloud.error=error?.message||'تعذّر سحب تعديلات الموظفين.';updateOwnerCloudStatus()}
+    return false
+  }finally{ownerCloudRemoteBusy=false}
+}
 async function cloudPullInternal(silent=false){
   if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
   const response=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
@@ -4938,6 +5031,8 @@ async function cloudPullInternal(silent=false){
   ownerCloud.lastSyncAt=new Date().toISOString();
   if(!silent)ownerCloud.message='تم سحب البيانات من السحابة.';
   if(!applyOwnerCloudRecords(records))throw Error('تعذّر حفظ البيانات المستلمة على الجهاز.');
+  const rev=Number(response?.revision);
+  if(Number.isFinite(rev)){ownerCloud.revision=rev;ownerCloud.cursor=Math.max(ownerCloud.cursor,rev);ownerCloudCursorWrite(ownerCloud.cursor)}
   updateOwnerCloudStatus();
   return true
 }
@@ -4948,6 +5043,8 @@ async function cloudPullSilent(){
     const records=mergeCloudSettingsSensitive(Array.isArray(response?.records)?response.records:[]);
     ownerCloud.error='';ownerCloud.lastSyncAt=new Date().toISOString();ownerCloud.message='تم تحديث البيانات من السحابة.';
     applyOwnerCloudRecords(records);
+    const rev=Number(response?.revision);
+    if(Number.isFinite(rev)){ownerCloud.revision=rev;ownerCloud.cursor=Math.max(ownerCloud.cursor,rev);ownerCloudCursorWrite(ownerCloud.cursor)}
     return true
   }catch(error){
     ownerCloud.error=error?.message||'تعذّر تحديث البيانات من السحابة.';
@@ -4955,7 +5052,19 @@ async function cloudPullSilent(){
     return false
   }
 }
+function ownerCloudStopAutoSync(){
+  clearInterval(ownerCloudAutoTimer);ownerCloudAutoTimer=0
+}
+function ownerCloudStartAutoSync(){
+  ownerCloudStopAutoSync();
+  if(!ownerCloud.connected||!authLogged)return;
+  ownerCloudAutoTimer=setInterval(()=>{
+    if(document.hidden||!ownerCloud.connected||!authLogged)return;
+    ownerCloudSyncRemote(true).catch(()=>{})
+  },10000)
+}
 function ownerCloudPause(){
+  ownerCloudStopAutoSync();
   clearTimeout(ownerCloudPublishTimer);clearTimeout(ownerCloudEmployeeTimer);
   ownerCloudPublishTimer=0;ownerCloudEmployeeTimer=0;
   ownerCloud.connected=false;ownerCloud.busy=false;ownerCloud.syncing=false;ownerCloud.resuming=false;
@@ -4963,6 +5072,7 @@ function ownerCloudPause(){
   danCloudAccessToken='';danCloudUser=null;
 }
 function ownerCloudDisconnect(clearSession=true){
+  ownerCloudStopAutoSync();
   clearTimeout(ownerCloudPublishTimer);clearTimeout(ownerCloudEmployeeTimer);
   ownerCloudPublishTimer=0;ownerCloudEmployeeTimer=0;
   ownerCloud.connected=false;ownerCloud.busy=false;ownerCloud.syncing=false;ownerCloud.resuming=false;
@@ -4995,15 +5105,19 @@ async function ownerCloudConnect(email,password){
   try{
     const snapshot=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
     const cloudRecords=Array.isArray(snapshot?.records)?snapshot.records:[];
+    const serverRev=Number(snapshot?.revision);
     let actionText='';
     if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
       const merged=mergeCloudSettingsSensitive(cloudRecords);
       ownerCloud.lastSyncAt=new Date().toISOString();
       ownerCloud.message='جارٍ استعادة بيانات السحابة...';
       if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
+      if(Number.isFinite(serverRev)){ownerCloud.revision=serverRev;ownerCloud.cursor=Math.max(ownerCloud.cursor,serverRev);ownerCloudCursorWrite(ownerCloud.cursor)}
       actionText='تم سحب بياناتك من السحابة';
     }else{
-      await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
+      if(Number.isFinite(serverRev))ownerCloud.revision=serverRev;
+      try{await ownerCloudPullEmployeeChanges(false)}catch{}
+      await cloudPublishInternal(true);
       ownerCloud.lastSyncAt=new Date().toISOString();
       actionText='تم نشر بياناتك إلى السحابة'
     }
@@ -5015,6 +5129,7 @@ async function ownerCloudConnect(email,password){
     ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
   }
   ownerCloud.busy=false;
+  ownerCloudStartAutoSync();
   updateOwnerCloudStatus();
   if(tab==='store'&&authLogged)render();
   return true
@@ -5048,14 +5163,18 @@ async function cloudBoot(){
   try{
     const snapshot=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
     const cloudRecords=Array.isArray(snapshot?.records)?snapshot.records:[];
+    const serverRev=Number(snapshot?.revision);
     if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
       const merged=mergeCloudSettingsSensitive(cloudRecords);
       ownerCloud.lastSyncAt=new Date().toISOString();
       ownerCloud.message='جارٍ استعادة بيانات السحابة...';
       if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
+      if(Number.isFinite(serverRev)){ownerCloud.revision=serverRev;ownerCloud.cursor=Math.max(ownerCloud.cursor,serverRev);ownerCloudCursorWrite(ownerCloud.cursor)}
       ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة وسحب البيانات.';
     }else{
-      await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
+      if(Number.isFinite(serverRev))ownerCloud.revision=serverRev;
+      try{await ownerCloudPullEmployeeChanges(false)}catch{}
+      await cloudPublishInternal(true);
       ownerCloud.lastSyncAt=new Date().toISOString();
       ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة ونشر البيانات.';
     }
@@ -5066,6 +5185,7 @@ async function cloudBoot(){
     ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
   }
   ownerCloud.busy=false;
+  ownerCloudStartAutoSync();
   updateOwnerCloudStatus();
   if(tab==='store'&&authLogged)render();
   return true
@@ -13689,7 +13809,10 @@ if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{
   if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){ownerCloudScheduleEmployees(150);ownerCloudSchedulePublish(350);return}
   pullSharedSyncFromNative()
 };
-if(typeof window!=='undefined')addEventListener('online',()=>{if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){ownerCloudScheduleEmployees(300);ownerCloudSchedulePublish(600)}});
+if(typeof window!=='undefined'){
+  addEventListener('online',()=>{if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){ownerCloudSyncRemote(true).catch(()=>{});ownerCloudScheduleEmployees(300);ownerCloudSchedulePublish(600)}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&typeof ownerCloud!=='undefined'&&ownerCloud.connected&&authLogged)ownerCloudSyncRemote(true).catch(()=>{})})
+}
 function commit(next){
   if(!ready)return false;
   const previous=items;

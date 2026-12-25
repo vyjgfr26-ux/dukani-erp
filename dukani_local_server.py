@@ -101,6 +101,20 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sync_meta (
+    owner_id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS changes (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    employee_id TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    op TEXT NOT NULL,
+    payload TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -441,6 +455,104 @@ def save_snapshot(conn, records):
     )
 
 
+def current_revision(conn):
+    row = conn.execute("SELECT revision FROM sync_meta WHERE owner_id=?", (OWNER_ID,)).fetchone()
+    if row is None:
+        conn.execute(
+            "INSERT INTO sync_meta(owner_id, revision, updated_at) VALUES (?,?,?) "
+            "ON CONFLICT(owner_id) DO NOTHING",
+            (OWNER_ID, 0, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+        )
+        return 0
+    try:
+        return int(row["revision"] or 0)
+    except Exception:
+        return 0
+
+
+def bump_revision(conn):
+    revision = current_revision(conn) + 1
+    conn.execute(
+        "INSERT INTO sync_meta(owner_id, revision, updated_at) VALUES (?,?,?) "
+        "ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision, updated_at=excluded.updated_at",
+        (OWNER_ID, revision, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+    )
+    return revision
+
+
+def changes_after(conn, after_seq, limit=1000):
+    rows = conn.execute(
+        "SELECT id, seq, employee_id, record_id, op, payload, created_at "
+        "FROM changes WHERE seq > ? ORDER BY seq ASC, created_at ASC LIMIT ?",
+        (int(after_seq or 0), int(limit)),
+    ).fetchall()
+    out = []
+    for row in rows:
+        payload = None
+        try:
+            payload = json.loads(row["payload"]) if row["payload"] else None
+        except Exception:
+            payload = None
+        out.append({
+            "clientChangeId": row["id"],
+            "seq": int(row["seq"] or 0),
+            "employeeId": row["employee_id"],
+            "recordId": row["record_id"],
+            "op": row["op"],
+            "record": payload,
+            "createdAt": row["created_at"],
+        })
+    return out
+
+
+def append_change(conn, change_id, seq, employee_id, record_id, op, payload):
+    conn.execute(
+        "INSERT INTO changes(id, seq, employee_id, record_id, op, payload, created_at) VALUES (?,?,?,?,?,?,?)",
+        (
+            change_id,
+            int(seq),
+            employee_id,
+            record_id,
+            op,
+            json.dumps(payload, ensure_ascii=False) if payload is not None else None,
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        ),
+    )
+
+
+def change_exists(conn, change_id):
+    row = conn.execute("SELECT id FROM changes WHERE id=?", (change_id,)).fetchone()
+    return bool(row)
+
+
+def can_write_record(profile, record, existing, op):
+    if profile.get("is_owner"):
+        return True
+    if not isinstance(record, dict):
+        return False
+    rule = RULES.get(text(record.get("type")))
+    if not rule:
+        return False
+    module, entity = rule
+    if op == "delete":
+        actions = ("delete", "deleteAll", "deleteOwn", "manage")
+    elif existing is None:
+        actions = ("create", "createAll", "createOwn", "manage", "transfer")
+    else:
+        actions = ("edit", "editAll", "editOwn", "manage", "create", "createAll", "createOwn", "transfer")
+    if any(has_perm(profile, module, entity, action) for action in actions):
+        return True
+    # Sale invoices may automatically create/update receipt rows for paid amount.
+    if entity == "receipt" and text(record.get("type")) == "in":
+        if op == "delete":
+            return any(has_perm(profile, "sales", "invoice", action) for action in ("deleteAll", "deleteOwn", "editAll", "editOwn", "manage"))
+        return any(has_perm(profile, "sales", "invoice", action) for action in ("createAll", "createOwn", "create", "editAll", "editOwn", "manage"))
+    # Permits have date/approval actions in addition to create/manage.
+    if entity == "permit" and op != "delete":
+        return any(has_perm(profile, module, entity, action) for action in ("date", "approve"))
+    return False
+
+
 def current_session(conn, token):
     if not token:
         return None
@@ -570,6 +682,7 @@ def handle_login(conn, body):
         "user": {"id": profile["id"], "email": profile.get("email", "")},
         "profile": public_profile(profile),
         "records": show_records(records, profile),
+        "revision": current_revision(conn),
     }
 
 
@@ -591,16 +704,119 @@ def handle_gateway(conn, body, token):
         return {"owner": bool(profile.get("is_owner")), "profile": public_profile(profile)}
     if action == "snapshot":
         records = get_snapshot(conn)
-        return {"records": show_records(records, profile), "profile": public_profile(profile)}
+        return {"records": show_records(records, profile), "profile": public_profile(profile), "revision": current_revision(conn)}
     if action == "publish":
         if not profile.get("is_owner"):
             return json_error("المالك فقط يستطيع نشر البيانات.", 403)
         records = body.get("records")
         if not isinstance(records, list):
             return json_error("بيانات غير صالحة.", 400)
+        current_rev = current_revision(conn)
+        base_revision = body.get("baseRevision")
+        if base_revision is not None:
+            try:
+                base_revision = int(base_revision)
+            except Exception:
+                base_revision = current_rev
+            if base_revision != current_rev:
+                return {
+                    "__status": 409,
+                    "error": "وصلت تعديلات جديدة من الموظفين. سيتم دمجها ثم إعادة النشر.",
+                    "conflict": True,
+                    "revision": current_rev,
+                    "changes": changes_after(conn, base_revision),
+                }
         save_snapshot(conn, clean(records))
+        revision = bump_revision(conn)
         conn.commit()
-        return {"ok": True}
+        return {"ok": True, "revision": revision}
+    if action == "changes":
+        if not profile.get("is_owner"):
+            return json_error("المالك فقط يستطيع سحب تغييرات الموظفين.", 403)
+        try:
+            after = int(body.get("after") or 0)
+        except Exception:
+            after = 0
+        return {"revision": current_revision(conn), "changes": changes_after(conn, after)}
+    if action == "change":
+        if profile.get("is_owner"):
+            return json_error("هذه العملية متاحة لحسابات الموظفين فقط.", 403)
+        items = body.get("changes")
+        if not isinstance(items, list) or not items:
+            return json_error("لا توجد تغييرات للإرسال.", 400)
+        if len(items) > 500:
+            return json_error("عدد التغييرات كبير جدًا.", 400)
+        snapshot_records = get_snapshot(conn)
+        records_map = {}
+        for rec in snapshot_records:
+            if isinstance(rec, dict) and text(rec.get("id")):
+                records_map[text(rec.get("id"))] = rec
+        mutated = False
+        applied = []
+        rejected = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            change_id = text(item.get("clientChangeId")) or str(uuid.uuid4())
+            record_id = text(item.get("recordId"))
+            op = text(item.get("op")).lower()
+            if not record_id or op not in ("upsert", "delete"):
+                rejected.append({"clientChangeId": change_id, "error": "تغيير غير صالح."})
+                continue
+            if change_exists(conn, change_id):
+                applied.append(change_id)
+                continue
+            if record_id == "settings" or record_id.startswith("settings"):
+                rejected.append({"clientChangeId": change_id, "error": "إعدادات النظام لا تُرسل من حساب الموظف."})
+                continue
+            existing = records_map.get(record_id)
+            raw_record = item.get("record")
+            record = raw_record if isinstance(raw_record, dict) else None
+            if op == "delete":
+                record_for_check = record if record is not None else existing
+                if existing is None:
+                    applied.append(change_id)
+                    continue
+                if not record_for_check:
+                    rejected.append({"clientChangeId": change_id, "error": "تعذّر التحقق من السجل المحذوف."})
+                    continue
+                if text(record_for_check.get("id")) != record_id:
+                    record_for_check = {**record_for_check, "id": record_id}
+                if not can_write_record(profile, record_for_check, existing, "delete") or not in_allowed_branch(existing, profile):
+                    rejected.append({"clientChangeId": change_id, "error": "لا تملك صلاحية حذف هذا السجل."})
+                    continue
+                del records_map[record_id]
+                seq = bump_revision(conn)
+                append_change(conn, change_id, seq, profile.get("id", ""), record_id, "delete", None)
+                applied.append(change_id)
+                mutated = True
+                continue
+            if record is None:
+                rejected.append({"clientChangeId": change_id, "error": "بيانات السجل مفقودة."})
+                continue
+            if text(record.get("id")) != record_id:
+                record = {**record, "id": record_id}
+            if record.get("type") in ("set", "settings"):
+                rejected.append({"clientChangeId": change_id, "error": "إعدادات النظام لا تُرسل من حساب الموظف."})
+                continue
+            if not can_write_record(profile, record, existing, "upsert") or not in_allowed_branch(record, profile):
+                rejected.append({"clientChangeId": change_id, "error": "لا تملك صلاحية تعديل هذا السجل."})
+                continue
+            clean_record = clean(record)
+            records_map[record_id] = clean_record
+            seq = bump_revision(conn)
+            append_change(conn, change_id, seq, profile.get("id", ""), record_id, "upsert", clean_record)
+            applied.append(change_id)
+            mutated = True
+        if mutated:
+            save_snapshot(conn, list(records_map.values()))
+        conn.commit()
+        return {
+            "ok": True,
+            "revision": current_revision(conn),
+            "applied": applied,
+            "rejected": rejected,
+        }
     if action == "employee":
         if not profile.get("is_owner"):
             return json_error("المالك فقط يستطيع إدارة الموظفين.", 403)
@@ -781,10 +997,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(413, {"error": "حجم الملف كبير جدًا."})
             with LOCK, db() as conn:
                 session = current_session(conn, token)
+                if session and session.get("user_type") == "employee":
+                    emp = conn.execute("SELECT active FROM profiles WHERE id=?", (session.get("user_id"),)).fetchone()
+                    if not emp or not bool(emp["active"]):
+                        session = None
             if not session:
                 return self._send(401, {"error": "انتهت جلسة الدخول."})
-            if session.get("user_type") != "owner":
-                return self._send(403, {"error": "رفع الملفات متاح للمالك فقط."})
             collection = re.sub(r"[^a-zA-Z0-9_-]", "", (query.get("collection") or ["productFiles"])[0]) or "productFiles"
             name = unquote((query.get("name") or ["file"])[0])
             name = os.path.basename(name).replace("\x00", "")
