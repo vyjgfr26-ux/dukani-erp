@@ -19,18 +19,146 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-ROOT = os.environ.get("DUKANI_ROOT", "/home/user/Dukani-ERP")
+ROOT = os.environ.get("DUKANI_ROOT") or ("/home/user/Dukani-ERP" if os.path.isdir("/home/user/Dukani-ERP") else os.getcwd())
 WEB_ROOT = os.path.join(ROOT, "web")
 DATA_DIR = os.path.join(ROOT, "server")
 UPLOAD_DIR = os.path.join(ROOT, "uploads")
 DB_PATH = os.path.join(DATA_DIR, "dukani.db")
-PORT = int(os.environ.get("DUKANI_PORT", "8088"))
+PORT = int(os.environ.get("DUKANI_PORT") or os.environ.get("SERVER_PORT") or os.environ.get("PORT") or "8088")
 MAX_UPLOAD = 15 * 1024 * 1024
 OWNER_ID = "owner"
 LOCK = threading.RLock()
 
 
+def _postgres_dsn():
+    dsn = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+    if dsn.startswith("postgres://"):
+        dsn = "postgresql://" + dsn[len("postgres://"):]
+    return dsn
+
+
+DATABASE_URL = _postgres_dsn()
+USE_POSTGRES = bool(DATABASE_URL)
+PG_DRIVER = ""
+PG_IMPORT_ERROR = ""
+psycopg2 = None
+psycopg = None
+RealDictCursor = None
+dict_row = None
+if USE_POSTGRES:
+    try:
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+        PG_DRIVER = "psycopg2"
+    except Exception as exc:
+        PG_IMPORT_ERROR = str(exc)
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+            PG_DRIVER = "psycopg"
+            PG_IMPORT_ERROR = ""
+        except Exception as exc2:
+            PG_IMPORT_ERROR = f"{exc}; {exc2}"
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS owner_account (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
+    local_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    role_id TEXT NOT NULL DEFAULT 'employee',
+    role_name TEXT NOT NULL DEFAULT 'موظف',
+    permissions TEXT NOT NULL DEFAULT '{}',
+    branch_ids TEXT NOT NULL DEFAULT '[]',
+    active INTEGER NOT NULL DEFAULT 1,
+    is_owner INTEGER NOT NULL DEFAULT 0,
+    password_hash TEXT NOT NULL DEFAULT '',
+    last_login_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS profiles_owner_local
+    ON profiles(owner_id, local_id);
+CREATE TABLE IF NOT EXISTS snapshots (
+    owner_id TEXT PRIMARY KEY,
+    records TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    refresh_token TEXT UNIQUE NOT NULL,
+    user_type TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+"""
+
+
+class PgConnection:
+    def __init__(self, dsn):
+        if PG_DRIVER == "psycopg2":
+            self._conn = psycopg2.connect(dsn, connect_timeout=15)
+        elif PG_DRIVER == "psycopg":
+            self._conn = psycopg.connect(dsn, connect_timeout=15)
+        else:
+            raise RuntimeError(
+                "PostgreSQL driver is not installed. Add psycopg2-binary (or psycopg) to the server packages. "
+                + PG_IMPORT_ERROR
+            )
+        self._conn.autocommit = True
+
+    def execute(self, sql, params=()):
+        sql = sql.replace("?", "%s")
+        if PG_DRIVER == "psycopg2":
+            cur = self._conn.cursor(cursor_factory=RealDictCursor)
+        else:
+            cur = self._conn.cursor(row_factory=dict_row)
+        cur.execute(sql, tuple(params) if params is not None else ())
+        return cur
+
+    def commit(self):
+        try:
+            self._conn.commit()
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type:
+            try:
+                self._conn.rollback()
+            except Exception:
+                pass
+        else:
+            try:
+                self._conn.commit()
+            except Exception:
+                pass
+        self.close()
+        return False
+
+
 def db():
+    if USE_POSTGRES:
+        return PgConnection(DATABASE_URL)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     return conn
@@ -39,51 +167,17 @@ def db():
 def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    with db() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS owner_account (
-                id TEXT PRIMARY KEY,
-                email TEXT NOT NULL,
-                password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS profiles (
-                id TEXT PRIMARY KEY,
-                owner_id TEXT NOT NULL DEFAULT 'owner',
-                local_id TEXT NOT NULL,
-                username TEXT NOT NULL,
-                email TEXT NOT NULL,
-                phone TEXT NOT NULL DEFAULT '',
-                name TEXT NOT NULL DEFAULT '',
-                role_id TEXT NOT NULL DEFAULT 'employee',
-                role_name TEXT NOT NULL DEFAULT 'موظف',
-                permissions TEXT NOT NULL DEFAULT '{}',
-                branch_ids TEXT NOT NULL DEFAULT '[]',
-                active INTEGER NOT NULL DEFAULT 1,
-                is_owner INTEGER NOT NULL DEFAULT 0,
-                password_hash TEXT NOT NULL DEFAULT '',
-                last_login_at TEXT,
-                created_at TEXT NOT NULL
-            );
-            CREATE UNIQUE INDEX IF NOT EXISTS profiles_owner_local
-                ON profiles(owner_id, local_id);
-            CREATE TABLE IF NOT EXISTS snapshots (
-                owner_id TEXT PRIMARY KEY,
-                records TEXT NOT NULL DEFAULT '[]',
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS sessions (
-                token TEXT PRIMARY KEY,
-                refresh_token TEXT UNIQUE NOT NULL,
-                user_type TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                expires_at INTEGER NOT NULL
-            );
-            """
-        )
-    conn.close()
+    conn = db()
+    try:
+        if USE_POSTGRES:
+            for statement in SCHEMA.split(";"):
+                statement = statement.strip()
+                if statement:
+                    conn.execute(statement)
+        else:
+            conn.executescript(SCHEMA)
+    finally:
+        conn.close()
 
 
 def hash_password(password, salt=None):
@@ -665,6 +759,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {
                     "ok": True,
                     "mode": "local",
+                    "database": "postgresql" if USE_POSTGRES else "sqlite",
                     "owner_configured": bool(owner),
                     "employees": emp_count,
                     "records": len(records),
@@ -732,7 +827,7 @@ def main():
     init_db()
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"Dukani local server listening on 0.0.0.0:{PORT} root={ROOT}", flush=True)
+    print(f"Dukani local server listening on 0.0.0.0:{PORT} root={ROOT} database={'postgresql' if USE_POSTGRES else 'sqlite'}", flush=True)
     server.serve_forever()
 
 
