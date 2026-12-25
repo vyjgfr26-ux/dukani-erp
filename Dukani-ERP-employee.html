@@ -4032,8 +4032,6 @@ main:has(.customers) header,main:has(.salesSettings) header,main:has(.generalSet
 .authCheck a,.authLink{color:var(--acc-strong)}
 .authSubmit{background:var(--btn-grad);color:var(--on);border-radius:14px;min-height:46px;box-shadow:0 10px 22px color-mix(in srgb,var(--acc) 28%,transparent);font-weight:700}
 @media(hover:hover){.authSubmit:hover{background:var(--btn-grad);filter:brightness(1.05)}}
-.authSubmit.authSecondary{margin-top:9px;background:var(--card);color:var(--acc-strong);border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line));box-shadow:none}
-@media(hover:hover){.authSubmit.authSecondary:hover{background:color-mix(in srgb,var(--acc) 8%,var(--card));filter:none}}
 .authError{color:var(--bad)}
 .authSuccess{color:var(--good)}
 .authBottom,.authContact{color:var(--mute)}
@@ -4353,119 +4351,6 @@ try{
 <dialog id="creatorDialog" aria-label="اختيار المستخدم"></dialog>
 <dialog id="financeCategoryDialog" aria-labelledby="financeCategoryDialogTitle"><form id="financeCategoryForm" novalidate></form></dialog>
 <dialog id="chartAccountDialog" aria-labelledby="chartAccountTitle" aria-describedby="chartAccountContext"><form id="chartAccountForm" novalidate></form></dialog>
-<script id="dan-cloud-client">
-/* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
-const DAN_CLOUD_CONFIG={url:'https://gfzfmrtomjggkopzwyab.supabase.co',anonKey:'sb_publishable_b5xxR3qkhiF1ce7FAOn5-w_Nw0nxwR5'};
-let danCloudAccessToken='',danCloudUser=null;
-const danCloudOwnerSessionKey='dukani.owner.cloud.session.v1';
-const danCloudConfigured=()=>/^https:\/\/[^\s/]+\.supabase\.co$/.test(String(DAN_CLOUD_CONFIG.url||''))&&String(DAN_CLOUD_CONFIG.anonKey||'').length>20;
-function danCloudReadJson(key){try{const value=JSON.parse(localStorage.getItem(key)||'null');return value&&typeof value==='object'?value:null}catch{return null}}
-function danCloudWriteJson(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-function danCloudRemove(key){try{localStorage.removeItem(key)}catch{}}
-async function danCloudFetch(path,options={},token=danCloudAccessToken){
-  if(!danCloudConfigured())throw Error('لم يتم إعداد خادم Supabase بعد.');
-  const headers={apikey:DAN_CLOUD_CONFIG.anonKey,'Content-Type':'application/json',...(options.headers||{})};
-  if(token)headers.Authorization='Bearer '+token;
-  let response;
-  try{response=await fetch(DAN_CLOUD_CONFIG.url+path,{...options,headers})}
-  catch(cause){const error=Error('تعذّر الاتصال بالإنترنت أو بخادم Supabase. تحقق من الاتصال ثم أعد المحاولة.');error.network=true;error.cause=cause;throw error}
-  const text=await response.text();let body=null;try{body=text?JSON.parse(text):null}catch{body={message:text}}
-  if(!response.ok){
-    const raw=String(body?.error||body?.msg||body?.message||body?.error_description||body?.details||'تعذّر الاتصال بالخادم.');
-    let message=raw;
-    if(/Invalid login credentials/i.test(raw))message='البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-    else if(/Invalid Refresh Token|refresh_token_not_found|Refresh Token Not Found|invalid_grant/i.test(raw))message='انتهت جلسة الدخول. سجّل الدخول مرة أخرى.';
-    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
-    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
-    else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
-    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;throw error
-  }
-  return body
-}
-async function danCloudPasswordLogin(email,password){
-  const result=await danCloudFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken)throw Error('لم يعُد الخادم جلسة دخول صالحة.');
-  return result
-}
-async function danCloudRefreshSession(refreshToken){
-  const result=await danCloudFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:String(refreshToken||'')})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken)throw Error('انتهت جلسة الدخول.');
-  return result
-}
-async function danCloudGateway(action,payload={}){
-  return danCloudFetch('/functions/v1/smart-processor',{method:'POST',body:JSON.stringify({action,...payload})})
-}
-function danCloudOwnerSessionRead(){
-  const saved=danCloudReadJson(danCloudOwnerSessionKey);
-  return saved&&saved.refreshToken?saved:null
-}
-function danCloudOwnerSessionClear(){danCloudRemove(danCloudOwnerSessionKey);danCloudAccessToken='';danCloudUser=null}
-function danCloudSessionAuthError(error){
-  const message=String(error?.message||'');
-  return error?.status===401||error?.status===403||/انتهت جلسة الدخول|انتهت الجلسة|الحساب موقوف|ليس حساب (?:مالك|موظف)|Invalid Refresh Token|refresh_token_not_found|invalid_grant|jwt expired/i.test(message)
-}
-async function danCloudOwnerLogin(email,password){
-  const cleanEmail=String(email||'').trim().toLowerCase();
-  if(!cleanEmail)throw Error('أدخل بريد المالك المستخدم في مشروع الخادم.');
-  const result=await danCloudPasswordLogin(cleanEmail,password);
-  try{
-    const who=await danCloudGateway('whoami');
-    if(!who?.owner)throw Object.assign(Error('هذا الحساب ليس حساب مالك في الخادم.'),{status:403});
-    danCloudWriteJson(danCloudOwnerSessionKey,{refreshToken:String(result.refresh_token||''),email:cleanEmail});
-    return {...who,email:cleanEmail,refresh_token:result.refresh_token,access_token:result.access_token,user:result.user}
-  }catch(error){danCloudOwnerSessionClear();throw error}
-}
-async function danCloudOwnerResume(){
-  const saved=danCloudOwnerSessionRead();
-  if(!saved)return null;
-  try{
-    const session=await danCloudRefreshSession(saved.refreshToken);
-    const nextToken=String(session.refresh_token||saved.refreshToken||'');
-    if(nextToken)danCloudWriteJson(danCloudOwnerSessionKey,{refreshToken:nextToken,email:saved.email||''});
-    const who=await danCloudGateway('whoami');
-    if(!who?.owner)throw Object.assign(Error('هذا الحساب ليس حساب مالك في الخادم.'),{status:403});
-    return {...who,email:saved.email||session.user?.email||'',refresh_token:nextToken}
-  }catch(error){
-    if(danCloudSessionAuthError(error))danCloudOwnerSessionClear();
-    throw error
-  }
-}
-function danCloudOwnerLogout(){danCloudOwnerSessionClear()}
-function danCloudCleanPayload(value){
-  if(Array.isArray(value))return value.map(danCloudCleanPayload);
-  if(value&&typeof value==='object'){
-    const out={};
-    for(const [key,item] of Object.entries(value)){
-      if(['password','passwordCredential','credential','secret','service_role','refresh_token','access_token'].includes(key))continue;
-      out[key]=danCloudCleanPayload(item)
-    }
-    return out
-  }
-  return value
-}
-async function danCloudPublishSnapshot(records){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
-  const clean=danCloudCleanPayload(records);
-  await danCloudGateway('publish',{records:clean});
-  return true
-}
-async function danCloudManageEmployee(employee){
-  return danCloudGateway('employee',{employee})
-}
-async function danCloudEmployeeLogin(identity,password){
-  const result=await danCloudFetch('/functions/v1/smart-processor',{method:'POST',body:JSON.stringify({action:'login',identity:String(identity||'').trim(),password})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken||!Array.isArray(result?.records)||!result?.profile)throw Error('لم يعُد الخادم بيانات الموظف.');
-  return result
-}
-async function danCloudRefreshSnapshot(){
-  const result=await danCloudGateway('snapshot');
-  if(!Array.isArray(result?.records))throw Error('بيانات الخادم غير صالحة.');
-  return result
-}
-</script>
 <script>
 const T={sale:'فاتورة بيع',buy:'فاتورة شراء',in:'سند قبض',out:'سند صرف',cust:'عميل',supplier:'مورد',prod:'منتج',jv:'قيد يومية',quote:'عرض سعر',pquote:'عرض سعر شراء',ret:'مرتجع مبيعات',pret:'مرتجع مشتريات'};
 const QS={pend:['قيد الانتظار','#e8a013'],ok:['موافق عليه','#14a0d8'],rej:['مرفوض','#d8424f'],done:['مكتمل','#1fa971']};
@@ -4477,7 +4362,7 @@ const money=(n,currency='IQD')=>new Intl.NumberFormat('en-US').format(n)+' '+(cu
 const day=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const storageKey='dukani.erp.v1';
 let items=[],tab='home',period=1,q='',ready=false,armed='',snapshot=null;
-const authStorageKey='dukani.erp.auth.v1',authSessionKey='dukani.erp.session.v1',employeeCloudSessionKey='dukani.employee.cloud.session.v1';
+const authStorageKey='dukani.erp.auth.v1',authSessionKey='dukani.erp.session.v1';
 const authOwnerCredential={algorithm:'PBKDF2',digest:'SHA-256',iterations:210000,salt:'7301939bb9e39c5dfa9c81df2e4acfef',hash:'ee7100e26e54785d13d6304571f2e1002794d39e1048802bf2c94c20c872055a'};
 const authDefaultAccount={id:'owner-default',name:'مالك النظام',email:'',phone:'',currency:'IQD',isOwner:true,role:'owner',credential:authOwnerCredential,createdAt:''};
 let authLogged=false,authMode='register',authNotice='',authNoticeType='error',authDraft={};
@@ -4583,19 +4468,7 @@ function employeePermissionSetForRole(role){
 }
 function refreshEmployeePermSet(){
   employeePermSet=new Set();
-  if(!employeeProfile)return;
-  const permissions=employeeProfile.permissions;
-  if(permissions&&typeof permissions==='object'){
-    for(const section of userRolePermissionSections){
-      const saved=Array.isArray(permissions[section.id])?permissions[section.id].map(value=>String(value)):[];
-      for(const permission of section.permissions){
-        if(saved.includes(permission.id)||(permission.legacy&&saved.includes(permission.legacy)))employeePermSet.add(section.id+':'+permission.id);
-      }
-    }
-    return;
-  }
-  const role=employeeRoleForUser(employeeProfile.user);
-  employeePermSet=employeePermissionSetForRole(role);
+  if(employeeProfile){const role=employeeRoleForUser(employeeProfile.user); employeePermSet=employeePermissionSetForRole(role);}
 }
 function employeeHasAnyPermission(keys){
   return keys.some(k=>employeePermSet.has(k));
@@ -4696,39 +4569,9 @@ function employeeAddAllowed(type){
   };
   return employeeHasAnyPermission(map[type]||[]);
 }
-function employeeCloudProfile(profile){
-  const p=profile&&typeof profile==='object'?profile:{};
-  const user={
-    id:String(p.id||''),
-    name:String(p.name||'موظف'),
-    email:String(p.email||''),
-    phone:String(p.phone||''),
-    code:String(p.username||''),
-    username:String(p.username||''),
-    roleId:String(p.role_id||'employee'),
-    roleName:String(p.role_name||'موظف'),
-    role:String(p.role_id||'employee'),
-    active:p.active===true,
-    isAdmin:false,
-    isOwner:p.is_owner===true
-  };
-  return {...p,user,permissions:p.permissions&&typeof p.permissions==='object'?p.permissions:{}};
-}
-function employeeCloudApply(response){
-  const rawProfile=response?.profile||{};
-  if(!rawProfile.id)throw Error('لم يعُد الخادم بيانات الحساب.');
-  if(rawProfile.is_owner===true)throw Error('هذا الحساب ليس حساب موظف.');
-  if(rawProfile.active!==true)throw Error('الحساب موقوف أو غير مسجل.');
-  const records=Array.isArray(response.records)?response.records:[];
-  const text=JSON.stringify(records);
-  try{localStorage.setItem(storageKey,text)}catch{}
-  snapshot=text;items=records;ready=true;employeeProfile=employeeCloudProfile(rawProfile);refreshEmployeePermSet();
-  const modeEl=$('mode');if(modeEl){modeEl.classList.remove('isError');modeEl.textContent=''}
-  return {id:employeeProfile.user.id,name:employeeProfile.user.name,username:employeeProfile.user.username,email:employeeProfile.user.email,roleId:employeeProfile.user.roleId,roleName:employeeProfile.user.roleName,active:true};
-}
 function authRender(mode='login',notice='',noticeType='error'){
   const root=$('authContent'); if(!root)return;
-  const heading='دخول الموظف', subtitle='سجّل الدخول بالبريد أو الهاتف أو الاسم أو رمز المستخدم وكلمة المرور التي حددها المالك عبر السحابة';
+  const heading='دخول الموظف', subtitle='سجّل الدخول بالبريد أو الهاتف أو الاسم أو رمز المستخدم وكلمة المرور التي حددها المالك';
   const noticeMarkup=notice?`<p class="auth${noticeType==='success'?'Success':'Error'}" role="alert">${esc(notice)}</p>`:'';
   const form=`<form id="authForm" class="authCard" novalidate>${authField('البريد الإلكتروني أو الهاتف أو الاسم أو رمز المستخدم','identity','أدخل البريد أو الهاتف أو الاسم أو الرمز','uiUser',authDraft.identity||'', 'text', true)}${authField('كلمة مرور الموظف','password','أدخل كلمة المرور','uiLock',authDraft.password||'', 'password', true)}${noticeMarkup}<button class="authSubmit" type="submit">دخول الموظف ←</button></form>`;
   root.innerHTML=`<div class="authBrand">${authLogo()}<h1>${heading}</h1><p>${subtitle}</p></div>${form}`;
@@ -4737,115 +4580,66 @@ function authRender(mode='login',notice='',noticeType='error'){
   formEl.onsubmit=event=>{event.preventDefault();authSubmit(formEl)};
   root.onclick=event=>{
     const toggle=event.target.closest('[data-auth-password-toggle]');
-    if(toggle){const input=toggle.parentElement.querySelector('input');if(input){input.type=input.type==='password'?'text':'password';toggle.setAttribute('aria-pressed',String(input.type==='text'))}}
+    if(toggle){const input=toggle.parentElement.querySelector('input');if(input){input.type=input.type==='password'?'text':'password';toggle.setAttribute('aria-pressed',String(input.type==='text'));}}
   };
 }
 async function authSubmit(form){
   const data=Object.fromEntries(new FormData(form));
-  const identity=String(data.identity||'').trim(),password=String(data.password||'');
+  const identity=String(data.identity||'').trim(), password=String(data.password||'');
   authDraft={...authDraft,identity,password};
   if(!identity||!password)return authRender('login','أدخل اسم المستخدم وكلمة المرور.');
-  const button=form.querySelector('button[type="submit"]');
-  if(button){button.disabled=true;button.textContent='جارٍ تسجيل الدخول...'}
-  try{
-    const response=await danCloudEmployeeLogin(identity,password);
-    const account=employeeCloudApply(response);
-    try{localStorage.setItem(employeeCloudSessionKey,JSON.stringify({refreshToken:String(response.refresh_token||'')}))}catch{}
-    try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify(account))}catch{}
-    try{localStorage.setItem(authSessionKey,JSON.stringify({id:account.id,isEmployee:true,cloud:true}))}catch{}
-    authDraft={};authUnlock(account);
-  }catch(error){
-    if(button){button.disabled=false;button.textContent='دخول الموظف ←'}
-    authRender('login',error?.message||'تعذّر تسجيل الدخول إلى الخادم.');
-  }
-}
-function employeeCloudAuthError(error){
-  const message=String(error?.message||'');
-  return error?.status===401||/انتهت جلسة الدخول|انتهت الجلسة|الحساب موقوف|ليس حساب موظف|Invalid Refresh Token|refresh_token_not_found|invalid_grant|jwt expired/i.test(message)
-}
-function employeeCloudSavedRefreshToken(){
-  try{const saved=JSON.parse(localStorage.getItem(employeeCloudSessionKey)||'null');return String(saved?.refreshToken||'')}catch{return ''}
-}
-function employeeCloudSaveRefreshToken(token){
-  if(!token)return;
-  try{localStorage.setItem(employeeCloudSessionKey,JSON.stringify({refreshToken:String(token)}))}catch{}
-}
-async function employeeCloudRefreshAccessToken(){
-  const refreshToken=employeeCloudSavedRefreshToken();
-  if(!refreshToken)throw Object.assign(Error('انتهت جلسة الدخول. سجّل الدخول مرة أخرى.'),{status:401});
-  const session=await danCloudRefreshSession(refreshToken);
-  employeeCloudSaveRefreshToken(String(session.refresh_token||refreshToken));
-  return session
-}
-async function employeeCloudAutoLogin(saved){
-  authRender('login','جارٍ استعادة جلسة الدخول من السحابة...','success');
-  try{
-    await employeeCloudRefreshAccessToken();
-    const response=await danCloudRefreshSnapshot();
-    const account=employeeCloudApply(response);
-    try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify(account))}catch{}
-    try{localStorage.setItem(authSessionKey,JSON.stringify({id:account.id,isEmployee:true,cloud:true}))}catch{}
-    authDraft={};authUnlock(account);
-  }catch(error){
-    danCloudAccessToken='';danCloudUser=null;
-    const rejected=employeeCloudAuthError(error);
-    if(rejected){try{localStorage.removeItem(employeeCloudSessionKey);localStorage.removeItem(authSessionKey);localStorage.removeItem(employeeAuthStorageKey)}catch{}}
-    authRender('login',rejected?'انتهت الجلسة أو أُوقف الحساب. سجّل الدخول للمتابعة.':(error?.message||'تعذّر الاتصال بالخادم. جلستك محفوظة؛ أعد المحاولة عند عودة الاتصال.'));
-  }
-}
-async function employeeCloudRefresh(silent=false){
-  if(!authLogged)return false;
-  try{
-    let response;
-    try{response=await danCloudRefreshSnapshot()}
-    catch(error){
-      if(!employeeCloudAuthError(error))throw error;
-      await employeeCloudRefreshAccessToken();
-      response=await danCloudRefreshSnapshot()
-    }
-    const account=employeeCloudApply(response);
-    try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify(account))}catch{}
-    if(!employeePageAllowed(tab))tab='home';
-    if(sharedSyncCanRerender())render();
-    if(!silent){$('msg').textContent='تم تحديث البيانات من السحابة.';}
-    return true
-  }catch(error){
-    if(employeeCloudAuthError(error)){authLock('انتهت الجلسة أو أُوقف الحساب. سجّل الدخول للمتابعة.');return false}
-    if(!silent)$('msg').textContent=error?.message||'تعذّر تحديث البيانات من السحابة.';
-    return false
-  }
-}
-function authUnlock(account){
+  pullSharedSyncFromNative();
+  const user=employeeFindUserByIdentity(identity);
+  if(!user)return authRender('login','بيانات غير صحيحة.');
+  if(user.isAdmin||user.isOwner)return authRender('login','هذا حساب مالك.');
+  if(user.active===false)return authRender('login','الحساب موقوف.');
+  if(!(await employeeUserPasswordMatches(user,password)))return authRender('login','كلمة المرور غير صحيحة.');
+  employeeProfile={user};
+  refreshEmployeePermSet();
   authLogged=true;
-  try{localStorage.setItem(authSessionKey,JSON.stringify({id:account?.id||employeeProfile?.user?.id||'',isEmployee:true,cloud:true}))}catch{}
+  authDraft={};
+  try{localStorage.setItem(employeeAuthStorageKey,JSON.stringify({id:user.id}));}catch{}
   const screen=$('authScreen'),main=document.querySelector('main');
   if(screen)screen.hidden=true;
   if(main){main.inert=false;main.removeAttribute('aria-hidden')}
   document.querySelector('#nav')?.removeAttribute('inert');
-  if(!employeePageAllowed(tab))tab='home';
-  $('msg').textContent='';
   render();
 }
-function authLock(notice=''){
-  authLogged=false;employeeProfile=null;refreshEmployeePermSet();
-  try{localStorage.removeItem(employeeCloudSessionKey);localStorage.removeItem(authSessionKey);localStorage.removeItem(employeeAuthStorageKey)}catch{}
-  danCloudAccessToken='';danCloudUser=null;
+function authUnlock(){
+  const screen=$('authScreen'),main=document.querySelector('main');
+  if(screen)screen.hidden=true;
+  if(main){main.inert=false;main.removeAttribute('aria-hidden')}
+  document.querySelector('#nav')?.removeAttribute('inert');
+  render();
+}
+function authLock(){
+  authLogged=false; employeeProfile=null; refreshEmployeePermSet();
+  try{localStorage.removeItem(employeeAuthStorageKey)}catch{}
   const screen=$('authScreen'),main=document.querySelector('main');
   if(screen)screen.hidden=false;
   if(main){main.inert=true;main.setAttribute('aria-hidden','true')}
   document.querySelector('#nav')?.setAttribute('inert','');
-  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
-  authDraft={};
-  authRender('login',notice||'تم تسجيل الخروج من النظام.',notice?'error':'success');
+  authRender('login','تم تسجيل الخروج من النظام.','success');
 }
 function authBoot(){
-  authLogged=false;employeeProfile=null;refreshEmployeePermSet();
   const screen=$('authScreen'),main=document.querySelector('main');
-  if(main){main.inert=true;main.setAttribute('aria-hidden','true')}
-  document.querySelector('#nav')?.setAttribute('inert','');
+  let user=null;
+  try{
+    const saved=JSON.parse(localStorage.getItem(employeeAuthStorageKey)||'null');
+    if(saved&&saved.id){const records=userManagementRecords();user=records.find(r=>r.id===saved.id);}
+  }catch{}
+  if(user&&!user.isAdmin&&!user.isOwner&&user.active!==false){
+    employeeProfile={user};
+    refreshEmployeePermSet();
+    authLogged=true;
+    if(screen)screen.hidden=true;
+    if(main){main.inert=false;main.removeAttribute('aria-hidden')}
+    document.querySelector('#nav')?.removeAttribute('inert');
+    if(!employeePageAllowed(tab)){tab='home';render();}
+    return true;
+  }
+  authLogged=false; employeeProfile=null; refreshEmployeePermSet();
   if(screen)screen.hidden=false;
-  let saved=null;try{saved=JSON.parse(localStorage.getItem(employeeCloudSessionKey)||'null')}catch{}
-  if(saved&&saved.refreshToken)return employeeCloudAutoLogin(saved);
   authRender('login');
   return false;
 }
@@ -13325,14 +13119,13 @@ function parseSharedSyncPayload(raw){
   }catch{return null}
 }
 function readSharedSyncPayload(){
-  if(isEmployeeEditionApp())return null;
   try{
     if(!window.DukaniSync||typeof window.DukaniSync.loadSharedSync!=='function')return null;
     return parseSharedSyncPayload(window.DukaniSync.loadSharedSync())
   }catch{return null}
 }
 function writeSharedSyncPayload(){
-  if(isEmployeeEditionApp()||!ready||!Array.isArray(items))return false;
+  if(!ready||!Array.isArray(items))return false;
   try{
     if(!window.DukaniSync||typeof window.DukaniSync.saveSharedSync!=='function')return false;
     const payload={version:1,updatedAt:Date.now(),source:isEmployeeEditionApp()?'employee':'owner',data:items};
@@ -13373,7 +13166,7 @@ function pullSharedSyncFromNative(){
   if(!payload)return false;
   return applySharedSyncPayload(payload)
 }
-if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{if(employeeEdition){if(authLogged)employeeCloudRefresh(true)}else if(ready)pullSharedSyncFromNative()};
+if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{if(ready)pullSharedSyncFromNative()};
 function commit(next){
   if(!ready)return false;
   try{
@@ -14297,7 +14090,7 @@ addEventListener('offline',syncNetworkState);
 syncIconLabels(document);
 syncNetworkState();
 applyTheme();
-if(employeeEdition){local();authBoot();}else{const restored=authBoot();local();if(restored)authUnlock();}
+if(employeeEdition){local();const restored=authBoot();if(restored)authUnlock();}else{const restored=authBoot();local();if(restored)authUnlock();}
 </script>
 <script id="sheetjs-mini">
 /* SheetJS CE 0.20.3, Apache-2.0

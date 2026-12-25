@@ -4314,27 +4314,6 @@ button,summary,[role=button],input[type=button],input[type=submit]{min-height:44
 .stockDonutLegend small{min-width:34px;text-align:left;font-size:10px;color:var(--mute)}
 @media(max-width:820px){.dashboardCharts{grid-template-columns:1fr}}
 @media(max-width:570px){.dashboardCharts{gap:9px;margin-bottom:11px}.salesChartHead h2{font-size:15px}.salesChartTotal b{font-size:16px}.salesChartRange button{padding:4px 8px;font-size:10px;min-height:26px}.stockDonutSvg{width:148px;height:148px}.stockDonutLegend li{font-size:10px}.salesChartEmpty{min-height:180px}}
-
-/* المزامنة السحابية */
-.cloudSyncCard>h2{flex-wrap:wrap}
-.cloudBadge{margin-inline-start:auto;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--mute) 12%,var(--card));border:1px solid var(--line);color:var(--mute);font-size:10.5px;font-weight:600;line-height:1.6;white-space:nowrap}
-.cloudBadge.on{background:color-mix(in srgb,var(--good) 12%,var(--card));border-color:color-mix(in srgb,var(--good) 28%,var(--line));color:var(--good)}
-.cloudHint{margin:0 0 11px;color:var(--mute);font-size:clamp(10.5px,2.35vw,11.5px);line-height:1.8}
-.cloudStatus{margin:0 0 11px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 3.5%,var(--card));color:var(--mute);font-size:11.5px;line-height:1.7;overflow-wrap:anywhere}
-.cloudStatus.isOn{border-color:color-mix(in srgb,var(--acc) 28%,var(--line));background:var(--acc-soft);color:var(--acc-strong)}
-.cloudStatus.isError{border-color:color-mix(in srgb,var(--bad) 34%,var(--line));background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad)}
-.cloudFields{display:grid;gap:10px}
-.cloudFields label{display:grid;gap:5px;margin:0;font-size:12px;font-weight:500;color:var(--ink)}
-.cloudFields input{width:100%;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--card) 94%,var(--bg));color:var(--ink);font-size:12.5px;text-align:left}
-.cloudFields input:focus{outline:none;border-color:var(--acc);background:var(--card);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 15%,transparent)}
-.cloudFields input:disabled{opacity:.65}
-.cloudFields .gsActionBtn{width:100%}
-.cloudActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.cloudActions .gsActionBtn{width:100%;padding-inline:9px}
-.cloudLogoutBtn{background:color-mix(in srgb,var(--bad) 10%,var(--card));border:1px solid color-mix(in srgb,var(--bad) 28%,var(--line));color:var(--bad);box-shadow:none}
-@media(hover:hover){.cloudLogoutBtn:hover{background:color-mix(in srgb,var(--bad) 15%,var(--card));filter:none}}
-.cloudMeta{display:block;margin-top:10px;color:var(--mute);font-size:11px;text-align:start}
-@media(max-width:420px){.cloudActions{grid-template-columns:1fr}}
 </style>
 <script>
 try{
@@ -4372,119 +4351,6 @@ try{
 <dialog id="creatorDialog" aria-label="اختيار المستخدم"></dialog>
 <dialog id="financeCategoryDialog" aria-labelledby="financeCategoryDialogTitle"><form id="financeCategoryForm" novalidate></form></dialog>
 <dialog id="chartAccountDialog" aria-labelledby="chartAccountTitle" aria-describedby="chartAccountContext"><form id="chartAccountForm" novalidate></form></dialog>
-<script id="dan-cloud-client">
-/* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
-const DAN_CLOUD_CONFIG={url:'https://gfzfmrtomjggkopzwyab.supabase.co',anonKey:'sb_publishable_b5xxR3qkhiF1ce7FAOn5-w_Nw0nxwR5'};
-let danCloudAccessToken='',danCloudUser=null;
-const danCloudOwnerSessionKey='dukani.owner.cloud.session.v1';
-const danCloudConfigured=()=>/^https:\/\/[^\s/]+\.supabase\.co$/.test(String(DAN_CLOUD_CONFIG.url||''))&&String(DAN_CLOUD_CONFIG.anonKey||'').length>20;
-function danCloudReadJson(key){try{const value=JSON.parse(localStorage.getItem(key)||'null');return value&&typeof value==='object'?value:null}catch{return null}}
-function danCloudWriteJson(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-function danCloudRemove(key){try{localStorage.removeItem(key)}catch{}}
-async function danCloudFetch(path,options={},token=danCloudAccessToken){
-  if(!danCloudConfigured())throw Error('لم يتم إعداد خادم Supabase بعد.');
-  const headers={apikey:DAN_CLOUD_CONFIG.anonKey,'Content-Type':'application/json',...(options.headers||{})};
-  if(token)headers.Authorization='Bearer '+token;
-  let response;
-  try{response=await fetch(DAN_CLOUD_CONFIG.url+path,{...options,headers})}
-  catch(cause){const error=Error('تعذّر الاتصال بالإنترنت أو بخادم Supabase. تحقق من الاتصال ثم أعد المحاولة.');error.network=true;error.cause=cause;throw error}
-  const text=await response.text();let body=null;try{body=text?JSON.parse(text):null}catch{body={message:text}}
-  if(!response.ok){
-    const raw=String(body?.error||body?.msg||body?.message||body?.error_description||body?.details||'تعذّر الاتصال بالخادم.');
-    let message=raw;
-    if(/Invalid login credentials/i.test(raw))message='البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-    else if(/Invalid Refresh Token|refresh_token_not_found|Refresh Token Not Found|invalid_grant/i.test(raw))message='انتهت جلسة الدخول. سجّل الدخول مرة أخرى.';
-    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
-    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
-    else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
-    const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;throw error
-  }
-  return body
-}
-async function danCloudPasswordLogin(email,password){
-  const result=await danCloudFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken)throw Error('لم يعُد الخادم جلسة دخول صالحة.');
-  return result
-}
-async function danCloudRefreshSession(refreshToken){
-  const result=await danCloudFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:String(refreshToken||'')})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken)throw Error('انتهت جلسة الدخول.');
-  return result
-}
-async function danCloudGateway(action,payload={}){
-  return danCloudFetch('/functions/v1/smart-processor',{method:'POST',body:JSON.stringify({action,...payload})})
-}
-function danCloudOwnerSessionRead(){
-  const saved=danCloudReadJson(danCloudOwnerSessionKey);
-  return saved&&saved.refreshToken?saved:null
-}
-function danCloudOwnerSessionClear(){danCloudRemove(danCloudOwnerSessionKey);danCloudAccessToken='';danCloudUser=null}
-function danCloudSessionAuthError(error){
-  const message=String(error?.message||'');
-  return error?.status===401||error?.status===403||/انتهت جلسة الدخول|انتهت الجلسة|الحساب موقوف|ليس حساب (?:مالك|موظف)|Invalid Refresh Token|refresh_token_not_found|invalid_grant|jwt expired/i.test(message)
-}
-async function danCloudOwnerLogin(email,password){
-  const cleanEmail=String(email||'').trim().toLowerCase();
-  if(!cleanEmail)throw Error('أدخل بريد المالك المستخدم في مشروع الخادم.');
-  const result=await danCloudPasswordLogin(cleanEmail,password);
-  try{
-    const who=await danCloudGateway('whoami');
-    if(!who?.owner)throw Object.assign(Error('هذا الحساب ليس حساب مالك في الخادم.'),{status:403});
-    danCloudWriteJson(danCloudOwnerSessionKey,{refreshToken:String(result.refresh_token||''),email:cleanEmail});
-    return {...who,email:cleanEmail,refresh_token:result.refresh_token,access_token:result.access_token,user:result.user}
-  }catch(error){danCloudOwnerSessionClear();throw error}
-}
-async function danCloudOwnerResume(){
-  const saved=danCloudOwnerSessionRead();
-  if(!saved)return null;
-  try{
-    const session=await danCloudRefreshSession(saved.refreshToken);
-    const nextToken=String(session.refresh_token||saved.refreshToken||'');
-    if(nextToken)danCloudWriteJson(danCloudOwnerSessionKey,{refreshToken:nextToken,email:saved.email||''});
-    const who=await danCloudGateway('whoami');
-    if(!who?.owner)throw Object.assign(Error('هذا الحساب ليس حساب مالك في الخادم.'),{status:403});
-    return {...who,email:saved.email||session.user?.email||'',refresh_token:nextToken}
-  }catch(error){
-    if(danCloudSessionAuthError(error))danCloudOwnerSessionClear();
-    throw error
-  }
-}
-function danCloudOwnerLogout(){danCloudOwnerSessionClear()}
-function danCloudCleanPayload(value){
-  if(Array.isArray(value))return value.map(danCloudCleanPayload);
-  if(value&&typeof value==='object'){
-    const out={};
-    for(const [key,item] of Object.entries(value)){
-      if(['password','passwordCredential','credential','secret','service_role','refresh_token','access_token'].includes(key))continue;
-      out[key]=danCloudCleanPayload(item)
-    }
-    return out
-  }
-  return value
-}
-async function danCloudPublishSnapshot(records){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
-  const clean=danCloudCleanPayload(records);
-  await danCloudGateway('publish',{records:clean});
-  return true
-}
-async function danCloudManageEmployee(employee){
-  return danCloudGateway('employee',{employee})
-}
-async function danCloudEmployeeLogin(identity,password){
-  const result=await danCloudFetch('/functions/v1/smart-processor',{method:'POST',body:JSON.stringify({action:'login',identity:String(identity||'').trim(),password})},'');
-  danCloudAccessToken=String(result?.access_token||'');danCloudUser=result?.user||null;
-  if(!danCloudAccessToken||!Array.isArray(result?.records)||!result?.profile)throw Error('لم يعُد الخادم بيانات الموظف.');
-  return result
-}
-async function danCloudRefreshSnapshot(){
-  const result=await danCloudGateway('snapshot');
-  if(!Array.isArray(result?.records))throw Error('بيانات الخادم غير صالحة.');
-  return result
-}
-</script>
 <script>
 const T={sale:'فاتورة بيع',buy:'فاتورة شراء',in:'سند قبض',out:'سند صرف',cust:'عميل',supplier:'مورد',prod:'منتج',jv:'قيد يومية',quote:'عرض سعر',pquote:'عرض سعر شراء',ret:'مرتجع مبيعات',pret:'مرتجع مشتريات'};
 const QS={pend:['قيد الانتظار','#e8a013'],ok:['موافق عليه','#14a0d8'],rej:['مرفوض','#d8424f'],done:['مكتمل','#1fa971']};
@@ -4627,10 +4493,9 @@ function authUnlock(){
   if(screen)screen.hidden=true;if(main){main.inert=false;main.removeAttribute('aria-hidden')}
   document.querySelector('#nav')?.removeAttribute('inert');const viewEl=$('view');if(viewEl)viewEl.dataset.motionTab='';render();syncOwnerNotifications();
   if(ownerNotificationPendingRoute){const route=ownerNotificationPendingRoute;ownerNotificationPendingRoute='';navigate(route)}
-  if(typeof cloudBoot==='function')cloudBoot();
 }
 function authLock(notice=''){
-  authLogged=false;if(typeof ownerCloudPause==='function')ownerCloudPause();try{localStorage.removeItem(authSessionKey)}catch{}
+  authLogged=false;try{localStorage.removeItem(authSessionKey)}catch{}
   const screen=$('authScreen'),main=document.querySelector('main');
   if(main){main.inert=true;main.setAttribute('aria-hidden','true')};document.querySelector('#nav')?.setAttribute('inert','');
   if(screen)screen.hidden=false;authDraft={};authRender('login',notice||'تم تسجيل الخروج من النظام.','success')
@@ -4645,441 +4510,6 @@ function authBoot(){
   }
   authLogged=false;if(main){main.inert=true;main.setAttribute('aria-hidden','true')};document.querySelector('#nav')?.setAttribute('inert','');if(screen)screen.hidden=false;authRender('login');
   return false
-}
-let ownerCloud={connected:false,email:'',busy:false,syncing:false,resuming:false,message:'',error:'',lastSyncAt:''};
-let ownerCloudPublishTimer=0,ownerCloudEmployeeTimer=0;
-const ownerCloudEmployeesKey='dukani.owner.cloud.employees.v1';
-function ownerCloudSettings(list){
-  const source=Array.isArray(list)?list:[];
-  return source.find(record=>record&&record.id==='settings')||{};
-}
-function ownerCloudSettingsSignature(list){
-  const settings=ownerCloudSettings(list);
-  return JSON.stringify([Array.isArray(settings.users)?settings.users:[],Array.isArray(settings.userRoles)?settings.userRoles:[],Array.isArray(settings.roles)?settings.roles:[],Array.isArray(settings.branches)?settings.branches:[]])
-}
-function ownerCloudSyncedAt(value){
-  const date=value?new Date(value):null;
-  if(!date||isNaN(date.getTime()))return '';
-  return String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0')
-}
-function ownerCloudStatusText(){
-  if(ownerCloud.error)return ownerCloud.error;
-  if(ownerCloud.message)return ownerCloud.message;
-  if(ownerCloud.connected)return 'متصل بالسحابة'+(ownerCloud.lastSyncAt?' · آخر مزامنة '+ownerCloudSyncedAt(ownerCloud.lastSyncAt):'');
-  return 'غير متصل بالسحابة. أدخل بريد وكلمة مرور حساب المالك في Supabase.'
-}
-function ownerCloudSavedEmployees(){
-  try{const saved=JSON.parse(localStorage.getItem(ownerCloudEmployeesKey)||'[]');return Array.isArray(saved)?saved:[]}catch{return []}
-}
-function ownerCloudWriteEmployees(list){
-  try{localStorage.setItem(ownerCloudEmployeesKey,JSON.stringify(list))}catch{}
-}
-function ownerCloudExpired(error){
-  const message=String(error?.message||'');
-  return error?.status===401||/انتهت جلسة الدخول|يلزم تسجيل الدخول|jwt|token/i.test(message)
-}
-async function ownerCloudAuthed(call){
-  try{return await call()}
-  catch(error){
-    if(!ownerCloudExpired(error))throw error;
-    try{await danCloudOwnerResume()}
-    catch(resumeError){
-      if(danCloudSessionAuthError(resumeError)){
-        ownerCloud.connected=false;
-        ownerCloud.error='انتهت جلسة السحابة. أعد الاتصال من الإعدادات.'
-      }
-      throw resumeError
-    }
-    return await call()
-  }
-}
-function cloudRolePermissions(role){
-  const output={};
-  if(!role||typeof role!=='object')return output;
-  if(role.system&&role.id==='employee'){
-    for(const section of userRolePermissionSections)output[section.id]=section.permissions.filter(permission=>permission.legacy==='view').map(permission=>permission.id);
-    return output
-  }
-  const source=role.permissions&&typeof role.permissions==='object'?role.permissions:{};
-  for(const section of userRolePermissionSections){
-    const saved=Array.isArray(source[section.id])?source[section.id].map(String):[];
-    if(!saved.length)continue;
-    if(role.permissionsVersion===2){
-      const values=new Set();
-      for(const value of saved){
-        const permission=section.permissions.find(item=>item.id===value)||section.permissions.find(item=>item.legacy===value);
-        if(permission)values.add(permission.id)
-      }
-      if(values.size)output[section.id]=[...values]
-    }else{
-      output[section.id]=section.permissions.filter(permission=>saved.includes(permission.legacy)||saved.includes(permission.id)).map(permission=>permission.id)
-    }
-  }
-  return output
-}
-function cloudEmployeePayload(user,activeOverride){
-  const source=user&&typeof user==='object'?user:{};
-  const rawRole=String(source.roleId||(typeof source.role==='object'?source.role?.id:source.role)||'');
-  const roles=userManagementRoles();
-  const role=roles.find(item=>item.id===rawRole||item.name===rawRole||item.name===source.roleName)||{id:'employee',name:'موظف',system:true,permissions:{}};
-  const localId=String(source.id||source.localId||'');
-  const email=String(source.email||'').trim().toLowerCase();
-  const username=String(source.code||source.username||email||localId).trim();
-  return {
-    localId,
-    username,
-    email,
-    password:String(source.password||''),
-    phone:String(source.phone||source.mobile||'').trim(),
-    name:String(source.name||'').trim(),
-    roleId:String(role.id||'employee'),
-    roleName:String(role.name||'موظف'),
-    permissions:cloudRolePermissions(role),
-    branchIds:typeof userManagementBranchIds==='function'?userManagementBranchIds(source):(Array.isArray(source.branchIds)?source.branchIds.map(String):[]),
-    active:activeOverride===undefined?source.active!==false:!!activeOverride
-  }
-}
-function ownerCloudLocalHasBusiness(list){
-  return (Array.isArray(list)?list:[]).some(record=>record&&record.id!=='settings');
-}
-function ownerCloudCloudHasBusiness(list){
-  return (Array.isArray(list)?list:[]).some(record=>record&&record.id!=='settings');
-}
-async function cloudPublishInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
-  await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
-  ownerCloud.error='';
-  ownerCloud.lastSyncAt=new Date().toISOString();
-  if(!silent)ownerCloud.message='تم نشر البيانات إلى السحابة.';
-  updateOwnerCloudStatus();
-  return true
-}
-async function cloudSyncEmployeesInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
-  if(ownerCloud.syncing)return {ok:0,errors:[],busy:true};
-  ownerCloud.syncing=true;updateOwnerCloudStatus();
-  const users=userManagementRecords().filter(user=>user&&!user.virtual&&!user.isAdmin);
-  const known=ownerCloudSavedEmployees(),knownById=new Map(known.filter(item=>item&&item.localId).map(item=>[String(item.localId),item]));
-  const synced=[],errors=[];let ok=0;
-  try{
-    for(const user of users){
-      const payload=cloudEmployeePayload(user);
-      if(!payload.localId||!payload.email||!payload.username){
-        errors.push((payload.name||payload.localId||'موظف')+': بيانات الحساب غير مكتملة (البريد أو رمز المستخدم).');
-        if(knownById.has(payload.localId))synced.push(knownById.get(payload.localId));
-        continue
-      }
-      try{
-        await ownerCloudAuthed(()=>danCloudManageEmployee(payload));
-        ok++;
-        const stored={...payload};delete stored.password;synced.push(stored)
-      }catch(error){
-        errors.push((payload.name||payload.email)+': '+(error?.message||'تعذّر حفظ الحساب على الخادم.'));
-        if(knownById.has(payload.localId))synced.push(knownById.get(payload.localId))
-      }
-    }
-    const currentIds=new Set(users.map(user=>String(user.id)));
-    for(const old of known){
-      if(!old||!old.localId||currentIds.has(String(old.localId)))continue;
-      try{
-        await ownerCloudAuthed(()=>danCloudManageEmployee({...old,password:'',active:false}));
-      }catch(error){
-        errors.push((old.name||old.localId)+': '+(error?.message||'تعذّر إيقاف حساب الموظف.'));
-        synced.push(old)
-      }
-    }
-    ownerCloudWriteEmployees(synced);
-    ownerCloud.lastSyncAt=new Date().toISOString();
-    if(errors.length){ownerCloud.error='تمت مزامنة '+ok+' موظف، وتعذّر '+errors.length+': '+errors[0];ownerCloud.message=''}
-    else{ownerCloud.error='';ownerCloud.message='تمت مزامنة '+ok+' موظف مع السحابة.'}
-    return {ok,errors}
-  }finally{
-    ownerCloud.syncing=false;
-    updateOwnerCloudStatus()
-  }
-}
-function mergeCloudSettingsSensitive(records){
-  const localSettings=cfg(),localUsers=Array.isArray(localSettings.users)?localSettings.users:[],localRecord=items.find(record=>record&&record.id==='settings');
-  const merged=(Array.isArray(records)?records:[]).map(record=>{
-    if(!record||record.id!=='settings')return record;
-    const cloudUsers=Array.isArray(record.users)?record.users.map(user=>{
-      if(!user||typeof user!=='object')return user;
-      const local=localUsers.find(item=>item&&String(item.id)===String(user.id))||localUsers.find(item=>item&&user.email&&String(item.email||'').toLowerCase()===String(user.email||'').toLowerCase());
-      if(!local)return user;
-      const next={...user};
-      for(const key of ['password','passwordCredential','credential'])if(local[key]!==undefined)next[key]=local[key];
-      return next
-    }):[];
-    for(const local of localUsers){
-      if(!local||typeof local!=='object')continue;
-      const admin=local.isOwner===true||local.isAdmin===true||['admin','owner'].includes(String(local.roleId||local.role||''));
-      if(!admin)continue;
-      const exists=cloudUsers.some(user=>String(user?.id)===String(local.id)||(local.email&&String(user?.email||'').toLowerCase()===String(local.email||'').toLowerCase()));
-      if(!exists)cloudUsers.unshift(local)
-    }
-    return {...record,users:cloudUsers}
-  });
-  if(!merged.some(record=>record&&record.id==='settings')&&localRecord)merged.unshift({...localRecord});
-  return merged
-}
-function applyOwnerCloudRecords(records){
-  const next=Array.isArray(records)?records:[];
-  const text=JSON.stringify(next);
-  try{localStorage.setItem(storageKey,text)}catch{warn('تعذّر حفظ بيانات السحابة على الجهاز.');return false}
-  snapshot=text;items=next;ready=true;
-  try{writeSharedSyncPayload()}catch{}
-  if(authLogged){
-    if(typeof syncOwnerNotifications==='function')syncOwnerNotifications();
-    if(sharedSyncCanRerender())render();else updateOwnerCloudStatus()
-  }
-  return true
-}
-async function cloudPullInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
-  const response=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
-  const records=mergeCloudSettingsSensitive(Array.isArray(response?.records)?response.records:[]);
-  ownerCloud.error='';
-  ownerCloud.lastSyncAt=new Date().toISOString();
-  if(!silent)ownerCloud.message='تم سحب البيانات من السحابة.';
-  if(!applyOwnerCloudRecords(records))throw Error('تعذّر حفظ البيانات المستلمة على الجهاز.');
-  updateOwnerCloudStatus();
-  return true
-}
-async function cloudPullSilent(){
-  if(!ownerCloud.connected||!ready||!authLogged)return false;
-  try{
-    const response=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
-    const records=mergeCloudSettingsSensitive(Array.isArray(response?.records)?response.records:[]);
-    ownerCloud.error='';ownerCloud.lastSyncAt=new Date().toISOString();ownerCloud.message='تم تحديث البيانات من السحابة.';
-    applyOwnerCloudRecords(records);
-    return true
-  }catch(error){
-    ownerCloud.error=error?.message||'تعذّر تحديث البيانات من السحابة.';
-    updateOwnerCloudStatus();
-    return false
-  }
-}
-function ownerCloudPause(){
-  clearTimeout(ownerCloudPublishTimer);clearTimeout(ownerCloudEmployeeTimer);
-  ownerCloudPublishTimer=0;ownerCloudEmployeeTimer=0;
-  ownerCloud.connected=false;ownerCloud.busy=false;ownerCloud.syncing=false;ownerCloud.resuming=false;
-  ownerCloud.error='';ownerCloud.message='';
-  danCloudAccessToken='';danCloudUser=null;
-}
-function ownerCloudDisconnect(clearSession=true){
-  clearTimeout(ownerCloudPublishTimer);clearTimeout(ownerCloudEmployeeTimer);
-  ownerCloudPublishTimer=0;ownerCloudEmployeeTimer=0;
-  ownerCloud.connected=false;ownerCloud.busy=false;ownerCloud.syncing=false;ownerCloud.resuming=false;
-  ownerCloud.error='';ownerCloud.message='تم قطع الاتصال بالسحابة.';ownerCloud.lastSyncAt='';
-  if(clearSession)danCloudOwnerLogout();else{danCloudAccessToken='';danCloudUser=null}
-  updateOwnerCloudStatus();
-  if(tab==='store'&&authLogged)render()
-}
-async function ownerCloudConnect(email,password){
-  if(ownerCloud.busy||ownerCloud.resuming)return false;
-  const cleanEmail=String(email||'').trim().toLowerCase(),cleanPassword=String(password||'');
-  ownerCloud.email=cleanEmail;
-  if(!cleanEmail||!cleanPassword){
-    ownerCloud.error='أدخل بريد المالك وكلمة المرور.';
-    if(tab==='store'&&authLogged)render();
-    return false
-  }
-  ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ الاتصال بالسحابة...';
-  if(tab==='store'&&authLogged)render();
-  let who;
-  try{
-    who=await danCloudOwnerLogin(cleanEmail,cleanPassword);
-  }catch(error){
-    ownerCloud.busy=false;
-    ownerCloud.error=error?.message||'تعذّر الاتصال بالسحابة.';
-    if(tab==='store'&&authLogged)render();
-    return false
-  }
-  ownerCloud.connected=true;ownerCloud.email=who?.email||cleanEmail;ownerCloud.message='تم الاتصال بالسحابة.';
-  try{
-    const snapshot=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
-    const cloudRecords=Array.isArray(snapshot?.records)?snapshot.records:[];
-    let actionText='';
-    if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
-      const merged=mergeCloudSettingsSensitive(cloudRecords);
-      ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.message='جارٍ استعادة بيانات السحابة...';
-      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
-      actionText='تم سحب بياناتك من السحابة';
-    }else{
-      await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
-      ownerCloud.lastSyncAt=new Date().toISOString();
-      actionText='تم نشر بياناتك إلى السحابة'
-    }
-    ownerCloud.error='';ownerCloud.message=actionText+'.';
-    const result=await cloudSyncEmployeesInternal(true);
-    if(!result.errors.length)ownerCloud.message=actionText+' ومزامنة الموظفين.';
-  }catch(error){
-    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
-  }
-  ownerCloud.busy=false;
-  updateOwnerCloudStatus();
-  if(tab==='store'&&authLogged)render();
-  return true
-}
-async function cloudBoot(){
-  if(!authLogged||ownerCloud.connected||ownerCloud.resuming||ownerCloud.busy)return false;
-  const saved=danCloudOwnerSessionRead();
-  if(!saved)return false;
-  ownerCloud.resuming=true;ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ استعادة جلسة السحابة...';
-  updateOwnerCloudStatus();
-  if(tab==='store'&&authLogged)render();
-  let who;
-  try{
-    who=await danCloudOwnerResume();
-  }catch(error){
-    ownerCloud.resuming=false;ownerCloud.busy=false;ownerCloud.connected=false;
-    ownerCloud.email=saved.email||ownerCloud.email;
-    if(danCloudSessionAuthError(error)){
-      ownerCloud.error='انتهت جلسة السحابة. أعد الاتصال من الإعدادات.';ownerCloud.message=''
-    }else{
-      ownerCloud.error=error?.message||'تعذّر الاتصال بالسحابة. جلستك محفوظة.'
-    }
-    updateOwnerCloudStatus();
-    if(tab==='store'&&authLogged)render();
-    return false
-  }
-  ownerCloud.connected=true;ownerCloud.resuming=false;
-  ownerCloud.email=who?.email||saved.email||ownerCloud.email;ownerCloud.message='تم استعادة جلسة السحابة.';
-  updateOwnerCloudStatus();
-  if(tab==='store'&&authLogged)render();
-  try{
-    const snapshot=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
-    const cloudRecords=Array.isArray(snapshot?.records)?snapshot.records:[];
-    if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
-      const merged=mergeCloudSettingsSensitive(cloudRecords);
-      ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.message='جارٍ استعادة بيانات السحابة...';
-      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
-      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة وسحب البيانات.';
-    }else{
-      await ownerCloudAuthed(()=>danCloudPublishSnapshot(items));
-      ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة ونشر البيانات.';
-    }
-    const result=await cloudSyncEmployeesInternal(true);
-    if(!result.errors.length)ownerCloud.message='تم استعادة جلسة السحابة ومزامنة الموظفين.';
-  }catch(error){
-    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
-  }
-  ownerCloud.busy=false;
-  updateOwnerCloudStatus();
-  if(tab==='store'&&authLogged)render();
-  return true
-}
-async function ownerCloudDeactivateRecord(raw){
-  if(!ownerCloud.connected||!raw||typeof raw!=='object')return false;
-  const payload=cloudEmployeePayload({...raw,active:false},false);
-  if(!payload.localId||!payload.email||!payload.username)return false;
-  payload.password='';
-  try{
-    await ownerCloudAuthed(()=>danCloudManageEmployee(payload));
-    ownerCloudWriteEmployees(ownerCloudSavedEmployees().filter(item=>String(item?.localId)!==payload.localId));
-    return true
-  }catch(error){
-    ownerCloud.error=error?.message||'تعذّر إيقاف حساب الموظف على السحابة.';
-    updateOwnerCloudStatus();
-    return false
-  }
-}
-function ownerCloudAfterCommit(previous,next){
-  if(!ownerCloud.connected||!authLogged)return;
-  if(ownerCloudSettingsSignature(previous)!==ownerCloudSettingsSignature(next))ownerCloudScheduleEmployees(700);
-  ownerCloudSchedulePublish(1200)
-}
-function ownerCloudSchedulePublish(delay=1200){
-  if(!ownerCloud.connected)return;
-  clearTimeout(ownerCloudPublishTimer);
-  ownerCloudPublishTimer=setTimeout(async()=>{
-    ownerCloudPublishTimer=0;
-    if(!ownerCloud.connected||!ready||!authLogged)return;
-    try{await cloudPublishInternal(true)}
-    catch(error){ownerCloud.error=error?.message||'تعذّر نشر البيانات تلقائيًا.';updateOwnerCloudStatus()}
-  },delay)
-}
-function ownerCloudScheduleEmployees(delay=700){
-  if(!ownerCloud.connected)return;
-  clearTimeout(ownerCloudEmployeeTimer);
-  ownerCloudEmployeeTimer=setTimeout(async()=>{
-    ownerCloudEmployeeTimer=0;
-    if(!ownerCloud.connected||!ready||!authLogged)return;
-    try{await ownerCloudScheduleEmployeesInternal()}
-    catch(error){ownerCloud.error=error?.message||'تعذّر مزامنة الموظفين.';updateOwnerCloudStatus()}
-  },delay)
-}
-async function ownerCloudScheduleEmployeesInternal(){
-  if(!ownerCloud.connected||!ready||!authLogged)return;
-  if(ownerCloud.syncing){ownerCloudScheduleEmployees(500);return}
-  await cloudSyncEmployeesInternal(true)
-}
-function ownerCloudHintText(){
-  if(ownerCloud.connected)return 'تُنشر الفواتير والإعدادات تلقائيًا إلى السحابة بعد كل تعديل، وتُزامَن حسابات الموظفين وصلاحياتهم وفروعهم عند تعديل المستخدمين أو الأدوار أو الفروع.';
-  return 'اربط نسخة المالك بحساب المالك في Supabase نفسه لرفع بيانات النظام ومزامنة حسابات الموظفين وصلاحياتهم مع تطبيق الموظف على كل الأجهزة. كلمة مرور السحابة قد تختلف عن كلمة مرور فتح التطبيق.'
-}
-function cloudSyncCard(){
-  const connected=ownerCloud.connected,busy=ownerCloud.busy||ownerCloud.resuming;
-  const meta=ownerCloud.lastSyncAt?'آخر مزامنة: '+esc(ownerCloudSyncedAt(ownerCloud.lastSyncAt)):'لم تتم أي مزامنة بعد.';
-  const loginForm=`<form id="ownerCloudForm" class="cloudFields" novalidate>
-      <label>بريد المالك الإلكتروني<input id="ownerCloudEmail" name="email" type="email" dir="ltr" autocomplete="email" placeholder="owner@example.com" value="${esc(ownerCloud.email||'')}" ${busy?'disabled':''}></label>
-      <label>كلمة مرور السحابة<input id="ownerCloudPassword" name="password" type="password" dir="ltr" autocomplete="current-password" placeholder="كلمة مرور حساب المالك في Supabase" ${busy?'disabled':''}></label>
-      <button type="submit" class="gsActionBtn" ${busy?'disabled':''}>${glyph('uiLock')}${busy?'جارٍ الاتصال...':'الاتصال بالسحابة'}</button>
-    </form>`;
-  const actions=`<div class="cloudActions">
-      <button type="button" class="gsActionBtn" data-cloud-action="publish" ${busy?'disabled':''}>${glyph('save')}نشر البيانات الآن</button>
-      <button type="button" class="gsActionBtn" data-cloud-action="pull" ${busy?'disabled':''}>${glyph('download')}سحب من السحابة</button>
-      <button type="button" class="gsActionBtn" data-cloud-action="employees" ${busy?'disabled':''}>${glyph('usersTeam')}مزامنة الموظفين</button>
-      <button type="button" class="gsActionBtn cloudLogoutBtn" data-cloud-action="logout" ${busy?'disabled':''}>${glyph('uiLogout')}قطع الاتصال</button>
-    </div>`;
-  return `<section class="gsCard cloudSyncCard" aria-labelledby="cloudSyncTitle"><h2 id="cloudSyncTitle">${glyph('transfer')}<span>المزامنة السحابية</span><span class="cloudBadge${connected?' on':''}">${connected?'متصل':'غير متصل'}</span></h2>
-    <p class="cloudHint">${esc(ownerCloudHintText())}</p>
-    <div id="ownerCloudStatus" class="cloudStatus${ownerCloud.error?' isError':connected&&!ownerCloud.error?' isOn':''}" role="status">${esc(ownerCloudStatusText())}</div>
-    ${connected?actions+`<small class="cloudMeta" id="ownerCloudLastSync">${meta}</small>`:loginForm}
-  </section>`
-}
-function updateOwnerCloudStatus(){
-  const status=$('ownerCloudStatus');
-  if(status){status.textContent=ownerCloudStatusText();status.classList.toggle('isError',!!ownerCloud.error);status.classList.toggle('isOn',!!ownerCloud.connected&&!ownerCloud.error)}
-  const meta=$('ownerCloudLastSync');
-  if(meta)meta.textContent=ownerCloud.lastSyncAt?'آخر مزامنة: '+ownerCloudSyncedAt(ownerCloud.lastSyncAt):'لم تتم أي مزامنة بعد.';
-  const busy=ownerCloud.busy||ownerCloud.resuming;
-  for(const button of document.querySelectorAll('[data-cloud-action]'))button.disabled=busy||(ownerCloud.syncing&&button.dataset.cloudAction==='employees');
-  const form=$('ownerCloudForm');
-  if(form){
-    const fields=form.querySelectorAll('input,button');
-    for(const field of fields)field.disabled=busy;
-    const submit=form.querySelector('button[type="submit"]');
-    if(submit)submit.innerHTML=glyph('uiLock')+(busy?'جارٍ الاتصال...':'الاتصال بالسحابة')
-  }
-}
-async function ownerCloudAction(action){
-  if(action==='logout'){ownerCloudDisconnect(true);return}
-  if(!ownerCloud.connected)return;
-  if(action==='publish'){
-    ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ نشر البيانات...';updateOwnerCloudStatus();
-    try{await cloudPublishInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر نشر البيانات إلى السحابة.'}
-    ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render();return
-  }
-  if(action==='pull'){
-    if(!window.confirm('سيتم استبدال البيانات المحلية بآخر نسخة منشورة على السحابة. هل تريد المتابعة؟'))return;
-    ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ سحب البيانات من السحابة...';updateOwnerCloudStatus();
-    try{await cloudPullInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر سحب البيانات من السحابة.'}
-    ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render();return
-  }
-  if(action==='employees'){
-    ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ مزامنة الموظفين...';updateOwnerCloudStatus();
-    try{await cloudSyncEmployeesInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر مزامنة الموظفين مع السحابة.'}
-    ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render()
-  }
-}
-function bindCloudSettings(){
-  const form=$('ownerCloudForm');
-  if(form)form.onsubmit=event=>{event.preventDefault();const email=$('ownerCloudEmail')?.value||'',password=$('ownerCloudPassword')?.value||'';ownerCloudConnect(email,password)};
-  for(const button of document.querySelectorAll('[data-cloud-action]'))button.onclick=()=>ownerCloudAction(button.dataset.cloudAction)
 }
 function bindSearchChip(input,anchor,id){
   if(!input||!anchor)return;
@@ -11668,7 +11098,6 @@ function deleteUserManagementUser(id){
   if(user.sourceIndex<0||user.sourceIndex>=source.length)return false;
   const removed=source[user.sourceIndex];
   if(!persistCfg({users:source.filter((_,index)=>index!==user.sourceIndex)}))return false;
-  if(typeof ownerCloudDeactivateRecord==='function')ownerCloudDeactivateRecord(removed).catch(()=>{});
   removeAttachments(Array.isArray(removed?.files)?removed.files:[],'userFiles');
   userDeleteArmed='';
   if(userManagementSelected===id)userManagementSelected='';
@@ -12243,7 +11672,6 @@ function generalSettingsPage(){
   return `<section class="generalSettingsPage" aria-labelledby="generalSettingsTitle">
     <div class="gsHead"><h1 id="generalSettingsTitle">الإعدادات العامة</h1><p>إدارة إعدادات النظام والتكوينات</p></div>
     ${ownerNotificationsSettings()}
-    ${cloudSyncCard()}
     <section class="gsCard" aria-labelledby="gsGeneralTitle">
       <h2 id="gsGeneralTitle">${glyph('sliders')}<span>إعدادات عامة</span></h2>
       ${toggleRow('printCompanyHeader','شعار الشركة وعنوانها في طباعة التقارير وكشف حساب العميل','عند التفعيل يظهر الشعار واسم الشركة وعنوانها أعلى التقارير وكشف الحساب في الطباعة وملف PDF. عند الإطفاء تُطبع وتُصدّر كما كانت.')}
@@ -13380,7 +12808,7 @@ function render(){
   syncNavigationHistory();
   savePageState();
   const viewEl=$('view'),previousMotionTab=viewEl.dataset.motionTab||'',motionTabChanged=previousMotionTab!==tab;viewEl.innerHTML=dashboardFilterBanner()+body();syncIconLabels(viewEl);viewEl.dataset.motionTab=tab;if(motionTabChanged){viewEl.dataset.motionDir=motionTabDirection(previousMotionTab,tab);viewEl.classList.remove('view-enter');void viewEl.offsetWidth;viewEl.classList.add('view-enter')}else{viewEl.classList.remove('view-enter')}document.body.classList.toggle('nodisc',!cfg().disc);document.body.classList.toggle('notax',!cfg().tax);document.body.classList.toggle('qt',tab==='new'&&!!nv.quote);document.body.classList.toggle('gcActive',tab==='generalCompany');document.body.classList.toggle('npActive',tab==='notePacks');document.body.classList.toggle('gnActive',tab==='generalNumbering');document.body.classList.toggle('gcurActive',tab==='generalCurrencies');if(tab==='new')calc();
-  if(tab==='store'){bindOwnerNotifications();bindCloudSettings()}
+  if(tab==='store')bindOwnerNotifications();
   if(tab==='generalCompany')bindGeneralCompanyPage();
   if(tab==='notePacks')bindNotePacksPage();
   if(tab==='generalNumbering')bindGeneralNumberingPage();
@@ -13569,20 +12997,14 @@ function pullSharedSyncFromNative(){
   if(!payload)return false;
   return applySharedSyncPayload(payload)
 }
-if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{
-  if(!ready)return;
-  if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){ownerCloudScheduleEmployees(150);ownerCloudSchedulePublish(350);return}
-  pullSharedSyncFromNative()
-};
-if(typeof window!=='undefined')addEventListener('online',()=>{if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){ownerCloudScheduleEmployees(300);ownerCloudSchedulePublish(600)}});
+if(typeof window!=='undefined')window.dukaniSharedSyncRefresh=()=>{if(ready)pullSharedSyncFromNative()};
 function commit(next){
   if(!ready)return false;
-  const previous=items;
   try{
     if(localStorage.getItem(storageKey)!==snapshot){warn('تغيّرت البيانات في نافذة أخرى. أعد فتح الصفحة لتحديثها.');return false}
     const text=JSON.stringify(next);localStorage.setItem(storageKey,text);snapshot=text;
   }catch{warn('تعذّر الحفظ على الجهاز. تحقق من مساحة التخزين وسماح المتصفح بالحفظ.');return false}
-  items=next;armed='';$('msg').textContent='';writeSharedSyncPayload();if(typeof ownerCloudAfterCommit==='function')ownerCloudAfterCommit(previous,next);queueMicrotask(()=>{if(typeof syncOwnerNotifications==='function')syncOwnerNotifications()});return true
+  items=next;armed='';$('msg').textContent='';writeSharedSyncPayload();queueMicrotask(()=>{if(typeof syncOwnerNotifications==='function')syncOwnerNotifications()});return true
 }
 const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const nextCode=type=>items.reduce((n,x)=>x.type===type?Math.max(n,+x.num||0):n,0)+1;
@@ -14500,7 +13922,6 @@ applyTheme();
 const restoredOwnerSession=authBoot();
 local();
 if(restoredOwnerSession)authUnlock();
-cloudBoot();
 </script>
 <script id="sheetjs-mini">
 /* SheetJS CE 0.20.3, Apache-2.0
