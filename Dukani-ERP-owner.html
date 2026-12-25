@@ -6701,7 +6701,7 @@ function openShiftEditor(id){
     if(!name){error.textContent='أدخل اسم الوردية.';return}
     if(!!start!==!!end||start&&start===end){error.textContent='اختر وقتي بداية ونهاية مختلفين أو اتركهما فارغين.';return}
     if(shifts.some(s=>s.id!==id&&s.name.toLowerCase()===name.toLowerCase())){error.textContent='اسم الوردية مستخدم.';return}
-    const shift={...current,id:id||makeId(),name,start,end,description:data.get('description').trim(),parentId:data.get('parentId'),files:files.map(({id,name})=>({id,name}))};
+    const shift={...current,id:id||makeId(),name,start,end,description:data.get('description').trim(),parentId:data.get('parentId'),files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     const next=current?shifts.map(s=>s.id===id?shift:s):[...shifts,shift];
     const added=files.filter(f=>f.file),removed=(current?.files||[]).filter(f=>!files.includes(f));
     saving=true;error.textContent='';for(const el of form.elements)el.disabled=true;
@@ -7567,7 +7567,7 @@ function bindClientForm(form){
     const row=contactRow();updateContactCount();row.querySelector('input').focus()
   };
   bindAttachments(files,$('clientFiles'),$('clientFileList'),$('clientFileError'),'customerFiles');
-  form._persistFiles=()=>files.map(({id,name})=>({id,name}));
+  form._persistFiles=()=>files.map(({id,name,url})=>url?{id,name,url}:{id,name});
   if(restore){
     applyFields(form,restore.fields);
     showTab(['address','contacts','terms','files'].includes(restore.activeTab)?restore.activeTab:'address');
@@ -7591,7 +7591,7 @@ function bindClientForm(form){
     if(others.some(x=>customerKey(x.name)===customerKey(name)))return fail('اسم العميل مسجّل مسبقاً.');
     if(others.some(x=>customerKey(customerCode(x))===customerKey(code)))return fail('كود العميل مستخدم. اختر كوداً مختلفاً.');
     const contacts=Array.from(form.querySelectorAll('.clientContact'),row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-contact]'),input=>[input.dataset.contact,input.value.trim()]))).filter(x=>Object.values(x).some(Boolean));
-    const record={...current,...fields,...readNotes(),type:'cust',id:current?.id||makeId(),code,num,active:fields.active==='1',date:current?.date||day(new Date()),openingBalance:Number(fields.openingBalance),contacts,assignedUsers:data.getAll('assignedUsers'),files:files.map(({id,name})=>({id,name}))};
+    const record={...current,...fields,...readNotes(),type:'cust',id:current?.id||makeId(),code,num,active:fields.active==='1',date:current?.date||day(new Date()),openingBalance:Number(fields.openingBalance),contacts,assignedUsers:data.getAll('assignedUsers'),files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     const added=files.filter(f=>f.file),removed=(current?.files||[]).filter(f=>!files.includes(f));
     form.inert=true;
     try{
@@ -8094,7 +8094,7 @@ function bindProductForm(form){
     if(ev.target.tagName==='SELECT')preview()
   };
   bindAttachments(files,$('productFiles'),$('productFileList'),$('productFileError'),'productFiles');
-  form._persistFiles=()=>files.map(({id,name})=>({id,name}));
+  form._persistFiles=()=>files.map(({id,name,url})=>url?{id,name,url}:{id,name});
   form.onsubmit=async ev=>{
     ev.preventDefault();if(form.inert)return;
     const action=ev.submitter?.value;toggleMenu();
@@ -9185,7 +9185,7 @@ async function savePermitDraft(){
   const lines=draft.lines.filter(line=>line.productId);
   if(!lines.length){error.textContent='أضف منتجًا واحدًا على الأقل إلى الطلب.';return}
   if(lines.some(line=>!(+line.q>0))){error.textContent='أدخل كمية أكبر من صفر لكل بند.';return}
-  const files=draft.files.map(({id,name})=>({id,name}));
+  const files=draft.files.map(({id,name,url})=>url?{id,name,url}:{id,name});
   const amount=lines.reduce((total,line)=>total+permitLineTotal(line),0);
   const order={type:'permit',num:draft.num,...permitMetadata(),date:draft.date,kind:draft.kind,warehouse:draft.warehouse,targetWarehouse:draft.kind==='transfer'?draft.targetWarehouse:'',name:draft.party.trim(),invoice:draft.invoice.trim(),note:sanitizeNote(draft.note),customs:draft.customs.filter(field=>(field.name||'').trim()||(field.value||'').trim()),permitStatus:'pending',amount,lines:lines.map(line=>({productId:line.productId,p:line.p,q:+line.q,pr:+line.pr,d:+line.d||0,dt:'fix'})),files};
   const added=draft.files.filter(file=>file.file);
@@ -10470,7 +10470,7 @@ function bindSupplierExtras(form,current){
   form.supExtra=()=>({
     data:{...(current?{notes:current.notes||current.supNotes||'',notesHtml:current.notesHtml||''}:{}),...readNotes(),
       contacts:Array.from(list.children,row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-contact]'),input=>[input.dataset.contact,input.value.trim()]))).filter(x=>Object.values(x).some(Boolean)),
-      files:files.map(({id,name})=>({id,name}))},
+      files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})},
     added:files.filter(f=>f.file),
     removed:(current?.files||[]).filter(f=>!files.includes(f))
   })
@@ -10718,7 +10718,7 @@ async function saveReceipt(after='save'){
   try{
     if(added.length)await attachmentStore('readwrite',store=>added.forEach(file=>store.put(file.file,file.id)),'receiptFiles');
     const name=(receiptDraft.note||'').trim()||receiptDraft.accountType.trim()||'سند قبض';
-    const record={...receiptDraft,type:'in',name,amount,currency:receiptDraft.currency||'IQD',num:+receiptDraft.num||nextCode('in'),createdAt:receiptDraft.createdAt||new Date().toISOString(),files:files.map(({id,name})=>({id,name}))};
+    const record={...receiptDraft,type:'in',name,amount,currency:receiptDraft.currency||'IQD',num:+receiptDraft.num||nextCode('in'),createdAt:receiptDraft.createdAt||new Date().toISOString(),files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     if(!save(record,receiptDraft.id||makeId()))return;
     const shouldPrint=after==='print';receiptDraft=null;navigate('in');if(shouldPrint)window.print();else if(after==='new')startReceiptEditor()
   }catch{error.textContent='تعذّر حفظ المرفقات أو السند.'}
@@ -11702,7 +11702,7 @@ async function saveExpense(after='save'){
   error.textContent='';const added=files.filter(file=>file.file);
   try{
     if(added.length)await attachmentStore('readwrite',store=>added.forEach(file=>store.put(file.file,file.id)),'expenseFiles');
-    const record={...expenseDraft,type:'out',kind:'exp',amount,currency:expenseDraft.currency||'IQD',name:expenseDraft.name.trim()||expenseDraft.accountType.trim(),category:expenseDraft.category||'مصروف عام',createdAt:expenseDraft.createdAt||new Date().toISOString(),files:files.map(({id,name})=>({id,name}))};
+    const record={...expenseDraft,type:'out',kind:'exp',amount,currency:expenseDraft.currency||'IQD',name:expenseDraft.name.trim()||expenseDraft.accountType.trim(),category:expenseDraft.category||'مصروف عام',createdAt:expenseDraft.createdAt||new Date().toISOString(),files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     if(!save(record,expenseDraft.id||makeId()))return;
     const shouldPrint=after==='print';expenseDraft=null;navigate('out');if(shouldPrint)window.print();else if(after==='new')startExpenseEditor()
   }catch{error.textContent='تعذّر حفظ المرفقات أو السند.'}
@@ -11894,7 +11894,7 @@ async function saveUserManagement(data){
     if(userManagementDraft!==draft||!form.isConnected){removeAttachments(added,'userFiles');return false}
     if(snapshot!==startingSnapshot){removeAttachments(added,'userFiles');return fail('تغيّرت البيانات أثناء الحفظ. أعد فتح الصفحة.')}
   const users=Array.isArray(cfg().users)?cfg().users.slice():[],source=current&&!current.virtual?users[current.sourceIndex]:null;
-  const saved={...(source&&typeof source==='object'?source:{}),...extra,id:current?.id||'user-'+makeId(),name,email,phone,code,roleId:role.id,role:role.id,isAdmin:role.id==='admin',active,createdAt:current?current.createdAt:new Date().toISOString(),branchIds:[...new Set(branchIds)],files:files.map(({id,name})=>({id,name}))};
+  const saved={...(source&&typeof source==='object'?source:{}),...extra,id:current?.id||'user-'+makeId(),name,email,phone,code,roleId:role.id,role:role.id,isAdmin:role.id==='admin',active,createdAt:current?current.createdAt:new Date().toISOString(),branchIds:[...new Set(branchIds)],files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
    if(credential){saved.passwordCredential=credential;saved.password=password}
   if(source&&typeof source==='object'&&Object.hasOwn(source,'enabled'))saved.enabled=active;
   if(source&&typeof source==='object'&&Object.hasOwn(source,'status'))saved.status=active?'active':'inactive';
