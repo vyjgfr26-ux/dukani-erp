@@ -7882,11 +7882,15 @@ function bindProductForm(form){
     if(+data.openingQty>0&&!data.warehouse)return fail('اختر مستودع المخزون الافتتاحي.',el.warehouse);
     if(!data.state)data.state='active';
     if(data.warranty!=='custom')data.warrantyMonths=data.warranty;
-    const record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     const added=files.filter(f=>f.file),removed=(current?.files||[]).filter(f=>!files.some(file=>file.id===f.id));
+    let record;
     form.inert=true;
     try{
       if(added.length)await attachmentStore('readwrite',store=>added.forEach(f=>store.put(f.file,f.id)),'productFiles');
+      if(typeof danCloudAccessToken!=='undefined'&&danCloudAccessToken&&typeof uploadAttachmentFiles==='function'){
+        try{await uploadAttachmentFiles(files,'productFiles')}catch{}
+      }
+      record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
       if(!form.isConnected){removeAttachments(added,'productFiles');return}
       if(!commit(current?items.map(x=>x===current?record:x):[...items,record])){
         removeAttachments(added,'productFiles');return fail($('msg').textContent||'تعذّر حفظ المنتج.')

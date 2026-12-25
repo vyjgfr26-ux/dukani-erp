@@ -13785,7 +13785,7 @@ function writeSharedSyncPayload(){
 }
 function sharedSyncCanRerender(){
   if(document.querySelector('dialog[open]'))return false;
-  const editors=['new','customerEdit','productEdit','purchaseEdit','productView','expenseEdit','receiptEdit','journalEdit','userAdd','userEdit','invoiceLayoutEdit','receiptTemplateEdit','branchAdd','branchEdit','financeAccountEdit','permitEdit','warehouseEdit','priceEdit','pos','warehouseView','userView'];
+  const editors=['new','customerEdit','productEdit','purchaseEdit','expenseEdit','receiptEdit','journalEdit','userAdd','userEdit','invoiceLayoutEdit','receiptTemplateEdit','branchAdd','branchEdit','financeAccountEdit','permitEdit','warehouseEdit','priceEdit','pos','warehouseView','userView'];
   return !editors.includes(tab)
 }
 function applySharedSyncPayload(payload,options={}){
