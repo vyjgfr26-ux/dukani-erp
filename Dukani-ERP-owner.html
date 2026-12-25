@@ -4315,7 +4315,7 @@ button,summary,[role=button],input[type=button],input[type=submit]{min-height:44
 @media(max-width:820px){.dashboardCharts{grid-template-columns:1fr}}
 @media(max-width:570px){.dashboardCharts{gap:9px;margin-bottom:11px}.salesChartHead h2{font-size:15px}.salesChartTotal b{font-size:16px}.salesChartRange button{padding:4px 8px;font-size:10px;min-height:26px}.stockDonutSvg{width:148px;height:148px}.stockDonutLegend li{font-size:10px}.salesChartEmpty{min-height:180px}}
 
-/* المزامنة السحابية */
+/* مزامنة سيرفر Wispbyte */
 .cloudSyncCard>h2{flex-wrap:wrap}
 .cloudBadge{margin-inline-start:auto;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--mute) 12%,var(--card));border:1px solid var(--line);color:var(--mute);font-size:10.5px;font-weight:600;line-height:1.6;white-space:nowrap}
 .cloudBadge.on{background:color-mix(in srgb,var(--good) 12%,var(--card));border-color:color-mix(in srgb,var(--good) 28%,var(--line));color:var(--good)}
@@ -4373,7 +4373,7 @@ try{
 <dialog id="financeCategoryDialog" aria-labelledby="financeCategoryDialogTitle"><form id="financeCategoryForm" novalidate></form></dialog>
 <dialog id="chartAccountDialog" aria-labelledby="chartAccountTitle" aria-describedby="chartAccountContext"><form id="chartAccountForm" novalidate></form></dialog>
 <script id="dan-cloud-client">
-/* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
+/* Dukani server client (Wispbyte). Same config for the owner and employee apps. */
 const DAN_GITHUB_CONFIG_URLS=['https://vyjgfr26-ux.github.io/dukani-erp/server.json','https://raw.githubusercontent.com/vyjgfr26-ux/dukani-erp/main/server.json'];
 const DAN_FALLBACK_SERVER='https://fanjan.wisp.uno';
 const DAN_ORIGIN_SERVER=(()=>{try{const o=String(location.origin||'');return /^https?:\/\//i.test(o)&&!/^https?:\/\/(?:[^/]+\.)?github\.io(?::|$)/i.test(o)&&!/^https?:\/\/appassets\.androidplatform\.net(?::|$)/i.test(o)?o:''}catch{return ''}})();
@@ -4468,8 +4468,8 @@ async function danCloudFetch(path,options={},token=danCloudAccessToken){
     let message=raw;
     if(/Invalid login credentials/i.test(raw))message='البريد الإلكتروني أو كلمة المرور غير صحيحة.';
     else if(/Invalid Refresh Token|refresh_token_not_found|Refresh Token Not Found|invalid_grant/i.test(raw))message='انتهت جلسة الدخول. سجّل الدخول مرة أخرى.';
-    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
-    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
+    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد على الخادم.';
+    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا على الخادم.';
     else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
     const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;error.body=body;throw error
   }
@@ -4539,7 +4539,7 @@ function danCloudCleanPayload(value){
   return value
 }
 async function danCloudPublishSnapshot(records,baseRevision){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
+  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى الخادم.');
   const clean=danCloudCleanPayload(records);
   const payload={records:clean};
   if(baseRevision!==undefined&&baseRevision!==null&&Number.isFinite(+baseRevision))payload.baseRevision=+baseRevision;
@@ -4748,7 +4748,7 @@ function ownerCloudSyncedAt(value){
 function ownerCloudStatusText(){
   if(ownerCloud.error)return ownerCloud.error;
   if(ownerCloud.message)return ownerCloud.message;
-  if(ownerCloud.connected)return 'متصل بالسحابة'+(ownerCloud.lastSyncAt?' · آخر مزامنة '+ownerCloudSyncedAt(ownerCloud.lastSyncAt):'');
+  if(ownerCloud.connected)return 'متصل بالخادم'+(ownerCloud.lastSyncAt?' · آخر مزامنة '+ownerCloudSyncedAt(ownerCloud.lastSyncAt):'');
   return 'غير متصل بالخادم. أدخل بريد وكلمة مرور حساب المالك.'
 }
 function ownerCloudSavedEmployees(){
@@ -4769,7 +4769,7 @@ async function ownerCloudAuthed(call){
     catch(resumeError){
       if(danCloudSessionAuthError(resumeError)){
         ownerCloud.connected=false;
-        ownerCloud.error='انتهت جلسة السحابة. أعد الاتصال من الإعدادات.'
+        ownerCloud.error='انتهت جلسة الخادم. أعد الاتصال من الإعدادات.'
       }
       throw resumeError
     }
@@ -4829,7 +4829,7 @@ function ownerCloudCloudHasBusiness(list){
   return (Array.isArray(list)?list:[]).some(record=>record&&record.id!=='settings');
 }
 async function cloudPublishInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
+  if(!ownerCloud.connected)throw Error('غير متصل بالخادم.');
   if(ownerCloudPublishing)return false;
   ownerCloudPublishing=true;
   let attempts=0;
@@ -4856,7 +4856,7 @@ async function cloudPublishInternal(silent=false){
   }finally{ownerCloudPublishing=false}
   ownerCloud.error='';
   ownerCloud.lastSyncAt=new Date().toISOString();
-  if(!silent)ownerCloud.message='تم نشر البيانات إلى السحابة.';
+  if(!silent)ownerCloud.message='تم نشر البيانات إلى الخادم.';
   updateOwnerCloudStatus();
   return true
 }
@@ -4890,7 +4890,7 @@ async function ownerCloudBackfillProductImages(publish=true){
   return changed
 }
 async function cloudSyncEmployeesInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
+  if(!ownerCloud.connected)throw Error('غير متصل بالخادم.');
   if(ownerCloud.syncing)return {ok:0,errors:[],busy:true};
   ownerCloud.syncing=true;updateOwnerCloudStatus();
   const users=userManagementRecords().filter(user=>user&&!user.virtual&&!user.isAdmin);
@@ -4926,7 +4926,7 @@ async function cloudSyncEmployeesInternal(silent=false){
     ownerCloudWriteEmployees(synced);
     ownerCloud.lastSyncAt=new Date().toISOString();
     if(errors.length){ownerCloud.error='تمت مزامنة '+ok+' موظف، وتعذّر '+errors.length+': '+errors[0];ownerCloud.message=''}
-    else{ownerCloud.error='';ownerCloud.message='تمت مزامنة '+ok+' موظف مع السحابة.'}
+    else{ownerCloud.error='';ownerCloud.message='تمت مزامنة '+ok+' موظف مع الخادم.'}
     return {ok,errors}
   }finally{
     ownerCloud.syncing=false;
@@ -4960,7 +4960,7 @@ function mergeCloudSettingsSensitive(records){
 function applyOwnerCloudRecords(records){
   const next=Array.isArray(records)?records:[];
   const text=JSON.stringify(next);
-  try{localStorage.setItem(storageKey,text)}catch{warn('تعذّر حفظ بيانات السحابة على الجهاز.');return false}
+  try{localStorage.setItem(storageKey,text)}catch{warn('تعذّر حفظ بيانات الخادم على الجهاز.');return false}
   snapshot=text;items=next;ready=true;
   try{writeSharedSyncPayload()}catch{}
   if(authLogged){
@@ -5032,12 +5032,12 @@ async function ownerCloudSyncRemote(silent=true){
   }finally{ownerCloudRemoteBusy=false}
 }
 async function cloudPullInternal(silent=false){
-  if(!ownerCloud.connected)throw Error('غير متصل بالسحابة.');
+  if(!ownerCloud.connected)throw Error('غير متصل بالخادم.');
   const response=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
   const records=mergeCloudSettingsSensitive(Array.isArray(response?.records)?response.records:[]);
   ownerCloud.error='';
   ownerCloud.lastSyncAt=new Date().toISOString();
-  if(!silent)ownerCloud.message='تم سحب البيانات من السحابة.';
+  if(!silent)ownerCloud.message='تم سحب البيانات من الخادم.';
   if(!applyOwnerCloudRecords(records))throw Error('تعذّر حفظ البيانات المستلمة على الجهاز.');
   const rev=Number(response?.revision);
   if(Number.isFinite(rev)){ownerCloud.revision=rev;ownerCloud.cursor=Math.max(ownerCloud.cursor,rev);ownerCloudCursorWrite(ownerCloud.cursor)}
@@ -5049,13 +5049,13 @@ async function cloudPullSilent(){
   try{
     const response=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
     const records=mergeCloudSettingsSensitive(Array.isArray(response?.records)?response.records:[]);
-    ownerCloud.error='';ownerCloud.lastSyncAt=new Date().toISOString();ownerCloud.message='تم تحديث البيانات من السحابة.';
+    ownerCloud.error='';ownerCloud.lastSyncAt=new Date().toISOString();ownerCloud.message='تم تحديث البيانات من الخادم.';
     applyOwnerCloudRecords(records);
     const rev=Number(response?.revision);
     if(Number.isFinite(rev)){ownerCloud.revision=rev;ownerCloud.cursor=Math.max(ownerCloud.cursor,rev);ownerCloudCursorWrite(ownerCloud.cursor)}
     return true
   }catch(error){
-    ownerCloud.error=error?.message||'تعذّر تحديث البيانات من السحابة.';
+    ownerCloud.error=error?.message||'تعذّر تحديث البيانات من الخادم.';
     updateOwnerCloudStatus();
     return false
   }
@@ -5084,7 +5084,7 @@ function ownerCloudDisconnect(clearSession=true){
   clearTimeout(ownerCloudPublishTimer);clearTimeout(ownerCloudEmployeeTimer);
   ownerCloudPublishTimer=0;ownerCloudEmployeeTimer=0;
   ownerCloud.connected=false;ownerCloud.busy=false;ownerCloud.syncing=false;ownerCloud.resuming=false;
-  ownerCloud.error='';ownerCloud.message='تم قطع الاتصال بالسحابة.';ownerCloud.lastSyncAt='';
+  ownerCloud.error='';ownerCloud.message='تم قطع الاتصال بالخادم.';ownerCloud.lastSyncAt='';
   if(clearSession)danCloudOwnerLogout();else{danCloudAccessToken='';danCloudUser=null}
   updateOwnerCloudStatus();
   if(tab==='store'&&authLogged)render()
@@ -5098,18 +5098,18 @@ async function ownerCloudConnect(email,password){
     if(tab==='store'&&authLogged)render();
     return false
   }
-  ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ الاتصال بالسحابة...';
+  ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ الاتصال بالخادم...';
   if(tab==='store'&&authLogged)render();
   let who;
   try{
     who=await danCloudOwnerLogin(cleanEmail,cleanPassword);
   }catch(error){
     ownerCloud.busy=false;
-    ownerCloud.error=error?.message||'تعذّر الاتصال بالسحابة.';
+    ownerCloud.error=error?.message||'تعذّر الاتصال بالخادم.';
     if(tab==='store'&&authLogged)render();
     return false
   }
-  ownerCloud.connected=true;ownerCloud.email=who?.email||cleanEmail;ownerCloud.message='تم الاتصال بالسحابة.';
+  ownerCloud.connected=true;ownerCloud.email=who?.email||cleanEmail;ownerCloud.message='تم الاتصال بالخادم.';
   try{
     const snapshot=await ownerCloudAuthed(()=>danCloudRefreshSnapshot());
     const cloudRecords=Array.isArray(snapshot?.records)?snapshot.records:[];
@@ -5118,23 +5118,23 @@ async function ownerCloudConnect(email,password){
     if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
       const merged=mergeCloudSettingsSensitive(cloudRecords);
       ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.message='جارٍ استعادة بيانات السحابة...';
-      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
+      ownerCloud.message='جارٍ استعادة بيانات الخادم...';
+      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات الخادم على الجهاز.');
       if(Number.isFinite(serverRev)){ownerCloud.revision=serverRev;ownerCloud.cursor=Math.max(ownerCloud.cursor,serverRev);ownerCloudCursorWrite(ownerCloud.cursor)}
-      actionText='تم سحب بياناتك من السحابة';
+      actionText='تم سحب بياناتك من الخادم';
     }else{
       if(Number.isFinite(serverRev))ownerCloud.revision=serverRev;
       try{await ownerCloudPullEmployeeChanges(false)}catch{}
       await cloudPublishInternal(true);
       ownerCloud.lastSyncAt=new Date().toISOString();
-      actionText='تم نشر بياناتك إلى السحابة'
+      actionText='تم نشر بياناتك إلى الخادم'
     }
     ownerCloud.error='';ownerCloud.message=actionText+'.';
     const result=await cloudSyncEmployeesInternal(true);
     if(!result.errors.length)ownerCloud.message=actionText+' ومزامنة الموظفين.';
     await ownerCloudBackfillProductImages();
   }catch(error){
-    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
+    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع الخادم.';ownerCloud.message=''
   }
   ownerCloud.busy=false;
   ownerCloudStartAutoSync();
@@ -5146,7 +5146,7 @@ async function cloudBoot(){
   if(!authLogged||ownerCloud.connected||ownerCloud.resuming||ownerCloud.busy)return false;
   const saved=danCloudOwnerSessionRead();
   if(!saved)return false;
-  ownerCloud.resuming=true;ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ استعادة جلسة السحابة...';
+  ownerCloud.resuming=true;ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ استعادة جلسة الخادم...';
   updateOwnerCloudStatus();
   if(tab==='store'&&authLogged)render();
   let who;
@@ -5156,16 +5156,16 @@ async function cloudBoot(){
     ownerCloud.resuming=false;ownerCloud.busy=false;ownerCloud.connected=false;
     ownerCloud.email=saved.email||ownerCloud.email;
     if(danCloudSessionAuthError(error)){
-      ownerCloud.error='انتهت جلسة السحابة. أعد الاتصال من الإعدادات.';ownerCloud.message=''
+      ownerCloud.error='انتهت جلسة الخادم. أعد الاتصال من الإعدادات.';ownerCloud.message=''
     }else{
-      ownerCloud.error=error?.message||'تعذّر الاتصال بالسحابة. جلستك محفوظة.'
+      ownerCloud.error=error?.message||'تعذّر الاتصال بالخادم. جلستك محفوظة.'
     }
     updateOwnerCloudStatus();
     if(tab==='store'&&authLogged)render();
     return false
   }
   ownerCloud.connected=true;ownerCloud.resuming=false;
-  ownerCloud.email=who?.email||saved.email||ownerCloud.email;ownerCloud.message='تم استعادة جلسة السحابة.';
+  ownerCloud.email=who?.email||saved.email||ownerCloud.email;ownerCloud.message='تم استعادة جلسة الخادم.';
   updateOwnerCloudStatus();
   if(tab==='store'&&authLogged)render();
   try{
@@ -5175,22 +5175,22 @@ async function cloudBoot(){
     if(!ownerCloudLocalHasBusiness(items)&&ownerCloudCloudHasBusiness(cloudRecords)){
       const merged=mergeCloudSettingsSensitive(cloudRecords);
       ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.message='جارٍ استعادة بيانات السحابة...';
-      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات السحابة على الجهاز.');
+      ownerCloud.message='جارٍ استعادة بيانات الخادم...';
+      if(!applyOwnerCloudRecords(merged))throw Error('تعذّر حفظ بيانات الخادم على الجهاز.');
       if(Number.isFinite(serverRev)){ownerCloud.revision=serverRev;ownerCloud.cursor=Math.max(ownerCloud.cursor,serverRev);ownerCloudCursorWrite(ownerCloud.cursor)}
-      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة وسحب البيانات.';
+      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة الخادم وسحب البيانات.';
     }else{
       if(Number.isFinite(serverRev))ownerCloud.revision=serverRev;
       try{await ownerCloudPullEmployeeChanges(false)}catch{}
       await cloudPublishInternal(true);
       ownerCloud.lastSyncAt=new Date().toISOString();
-      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة السحابة ونشر البيانات.';
+      ownerCloud.error='';ownerCloud.message='تم استعادة جلسة الخادم ونشر البيانات.';
     }
     const result=await cloudSyncEmployeesInternal(true);
-    if(!result.errors.length)ownerCloud.message='تم استعادة جلسة السحابة ومزامنة الموظفين.';
+    if(!result.errors.length)ownerCloud.message='تم استعادة جلسة الخادم ومزامنة الموظفين.';
     await ownerCloudBackfillProductImages();
   }catch(error){
-    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع السحابة.';ownerCloud.message=''
+    ownerCloud.error=error?.message||'تعذّر مزامنة البيانات مع الخادم.';ownerCloud.message=''
   }
   ownerCloud.busy=false;
   ownerCloudStartAutoSync();
@@ -5208,7 +5208,7 @@ async function ownerCloudDeactivateRecord(raw){
     ownerCloudWriteEmployees(ownerCloudSavedEmployees().filter(item=>String(item?.localId)!==payload.localId));
     return true
   }catch(error){
-    ownerCloud.error=error?.message||'تعذّر إيقاف حساب الموظف على السحابة.';
+    ownerCloud.error=error?.message||'تعذّر إيقاف حساب الموظف على الخادم.';
     updateOwnerCloudStatus();
     return false
   }
@@ -5247,8 +5247,8 @@ async function ownerCloudScheduleEmployeesInternal(){
   await cloudSyncEmployeesInternal(true)
 }
 function ownerCloudHintText(){
-  if(ownerCloud.connected)return 'تُنشر الفواتير والإعدادات تلقائيًا إلى السحابة بعد كل تعديل، وتُزامَن حسابات الموظفين وصلاحياتهم وفروعهم عند تعديل المستخدمين أو الأدوار أو الفروع.';
-  return 'اربط نسخة المالك بحساب المالك على الخادم المحلي لرفع بيانات النظام ومزامنة حسابات الموظفين وصلاحياتهم مع تطبيق الموظف على كل الأجهزة. كلمة مرور الخادم قد تختلف عن كلمة مرور فتح التطبيق.'
+  if(ownerCloud.connected)return 'تُحفظ البيانات والصور والمرفقات على سيرفر Wispbyte الخاص بك، وتُنشر الفواتير والإعدادات تلقائيًا إلى الخادم بعد كل تعديل، وتُزامَن حسابات الموظفين وصلاحياتهم وفروعهم عند تعديل المستخدمين أو الأدوار أو الفروع.';
+  return 'اربط نسخة المالك بحساب المالك على خادم Wispbyte لرفع بيانات النظام ومزامنة حسابات الموظفين وصلاحياتهم مع تطبيق الموظف على كل الأجهزة. كلمة مرور الخادم قد تختلف عن كلمة مرور فتح التطبيق.'
 }
 function cloudSyncCard(){
   const connected=ownerCloud.connected,busy=ownerCloud.busy||ownerCloud.resuming;
@@ -5256,15 +5256,15 @@ function cloudSyncCard(){
   const loginForm=`<form id="ownerCloudForm" class="cloudFields" novalidate>
       <label>بريد المالك الإلكتروني<input id="ownerCloudEmail" name="email" type="email" dir="ltr" autocomplete="email" placeholder="owner@example.com" value="${esc(ownerCloud.email||'')}" ${busy?'disabled':''}></label>
       <label>كلمة مرور الخادم<input id="ownerCloudPassword" name="password" type="password" dir="ltr" autocomplete="current-password" placeholder="كلمة مرور حساب المالك على الخادم" ${busy?'disabled':''}></label>
-      <button type="submit" class="gsActionBtn" ${busy?'disabled':''}>${glyph('uiLock')}${busy?'جارٍ الاتصال...':'الاتصال بالسحابة'}</button>
+      <button type="submit" class="gsActionBtn" ${busy?'disabled':''}>${glyph('uiLock')}${busy?'جارٍ الاتصال...':'الاتصال بالخادم'}</button>
     </form>`;
   const actions=`<div class="cloudActions">
       <button type="button" class="gsActionBtn" data-cloud-action="publish" ${busy?'disabled':''}>${glyph('save')}نشر البيانات الآن</button>
-      <button type="button" class="gsActionBtn" data-cloud-action="pull" ${busy?'disabled':''}>${glyph('download')}سحب من السحابة</button>
+      <button type="button" class="gsActionBtn" data-cloud-action="pull" ${busy?'disabled':''}>${glyph('download')}سحب من الخادم</button>
       <button type="button" class="gsActionBtn" data-cloud-action="employees" ${busy?'disabled':''}>${glyph('usersTeam')}مزامنة الموظفين</button>
       <button type="button" class="gsActionBtn cloudLogoutBtn" data-cloud-action="logout" ${busy?'disabled':''}>${glyph('uiLogout')}قطع الاتصال</button>
     </div>`;
-  return `<section class="gsCard cloudSyncCard" aria-labelledby="cloudSyncTitle"><h2 id="cloudSyncTitle">${glyph('transfer')}<span>المزامنة السحابية</span><span class="cloudBadge${connected?' on':''}">${connected?'متصل':'غير متصل'}</span></h2>
+  return `<section class="gsCard cloudSyncCard" aria-labelledby="cloudSyncTitle"><h2 id="cloudSyncTitle">${glyph('transfer')}<span>مزامنة سيرفر Wispbyte</span><span class="cloudBadge${connected?' on':''}">${connected?'متصل':'غير متصل'}</span></h2>
     <p class="cloudHint">${esc(ownerCloudHintText())}</p>
     <div id="ownerCloudStatus" class="cloudStatus${ownerCloud.error?' isError':connected&&!ownerCloud.error?' isOn':''}" role="status">${esc(ownerCloudStatusText())}</div>
     ${connected?actions+`<small class="cloudMeta" id="ownerCloudLastSync">${meta}</small>`:loginForm}
@@ -5282,7 +5282,7 @@ function updateOwnerCloudStatus(){
     const fields=form.querySelectorAll('input,button');
     for(const field of fields)field.disabled=busy;
     const submit=form.querySelector('button[type="submit"]');
-    if(submit)submit.innerHTML=glyph('uiLock')+(busy?'جارٍ الاتصال...':'الاتصال بالسحابة')
+    if(submit)submit.innerHTML=glyph('uiLock')+(busy?'جارٍ الاتصال...':'الاتصال بالخادم')
   }
 }
 async function ownerCloudAction(action){
@@ -5290,18 +5290,18 @@ async function ownerCloudAction(action){
   if(!ownerCloud.connected)return;
   if(action==='publish'){
     ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ نشر البيانات...';updateOwnerCloudStatus();
-    try{await cloudPublishInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر نشر البيانات إلى السحابة.'}
+    try{await cloudPublishInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر نشر البيانات إلى الخادم.'}
     ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render();return
   }
   if(action==='pull'){
-    if(!window.confirm('سيتم استبدال البيانات المحلية بآخر نسخة منشورة على السحابة. هل تريد المتابعة؟'))return;
-    ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ سحب البيانات من السحابة...';updateOwnerCloudStatus();
-    try{await cloudPullInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر سحب البيانات من السحابة.'}
+    if(!window.confirm('سيتم استبدال البيانات المحلية بآخر نسخة منشورة على الخادم. هل تريد المتابعة؟'))return;
+    ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ سحب البيانات من الخادم...';updateOwnerCloudStatus();
+    try{await cloudPullInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر سحب البيانات من الخادم.'}
     ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render();return
   }
   if(action==='employees'){
     ownerCloud.busy=true;ownerCloud.error='';ownerCloud.message='جارٍ مزامنة الموظفين...';updateOwnerCloudStatus();
-    try{await cloudSyncEmployeesInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر مزامنة الموظفين مع السحابة.'}
+    try{await cloudSyncEmployeesInternal(false)}catch(error){ownerCloud.error=error?.message||'تعذّر مزامنة الموظفين مع الخادم.'}
     ownerCloud.busy=false;updateOwnerCloudStatus();if(tab==='store'&&authLogged)render()
   }
 }

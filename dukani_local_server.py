@@ -37,8 +37,11 @@ def _postgres_dsn():
     return dsn
 
 
-DATABASE_URL = _postgres_dsn()
-USE_POSTGRES = bool(DATABASE_URL)
+# Dukani stores all data on this server in files only:
+#   server/dukani.db (SQLite) + uploads/ (product images and attachments).
+# External cloud databases are ignored; PostgreSQL is disabled.
+DATABASE_URL = ""
+USE_POSTGRES = False
 PG_DRIVER = ""
 PG_IMPORT_ERROR = ""
 psycopg2 = None

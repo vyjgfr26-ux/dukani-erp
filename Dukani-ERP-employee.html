@@ -4354,7 +4354,7 @@ try{
 <dialog id="financeCategoryDialog" aria-labelledby="financeCategoryDialogTitle"><form id="financeCategoryForm" novalidate></form></dialog>
 <dialog id="chartAccountDialog" aria-labelledby="chartAccountTitle" aria-describedby="chartAccountContext"><form id="chartAccountForm" novalidate></form></dialog>
 <script id="dan-cloud-client">
-/* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
+/* Dukani server client (Wispbyte). Same config for the owner and employee apps. */
 const DAN_GITHUB_CONFIG_URLS=['https://vyjgfr26-ux.github.io/dukani-erp/server.json','https://raw.githubusercontent.com/vyjgfr26-ux/dukani-erp/main/server.json'];
 const DAN_FALLBACK_SERVER='https://fanjan.wisp.uno';
 const DAN_ORIGIN_SERVER=(()=>{try{const o=String(location.origin||'');return /^https?:\/\//i.test(o)&&!/^https?:\/\/(?:[^/]+\.)?github\.io(?::|$)/i.test(o)&&!/^https?:\/\/appassets\.androidplatform\.net(?::|$)/i.test(o)?o:''}catch{return ''}})();
@@ -4449,8 +4449,8 @@ async function danCloudFetch(path,options={},token=danCloudAccessToken){
     let message=raw;
     if(/Invalid login credentials/i.test(raw))message='البريد الإلكتروني أو كلمة المرور غير صحيحة.';
     else if(/Invalid Refresh Token|refresh_token_not_found|Refresh Token Not Found|invalid_grant/i.test(raw))message='انتهت جلسة الدخول. سجّل الدخول مرة أخرى.';
-    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد في Supabase.';
-    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا في Supabase.';
+    else if(/Email not confirmed/i.test(raw))message='البريد الإلكتروني غير مؤكد على الخادم.';
+    else if(/User already registered|already been registered|already exists/i.test(raw))message='البريد الإلكتروني مسجل مسبقًا على الخادم.';
     else if(/rate limit|too many/i.test(raw))message='محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.';
     const error=Error(message);error.status=response.status;error.code=body?.error_code||body?.code||'';error.raw=raw;error.body=body;throw error
   }
@@ -4520,7 +4520,7 @@ function danCloudCleanPayload(value){
   return value
 }
 async function danCloudPublishSnapshot(records,baseRevision){
-  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى السحابة.');
+  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى الخادم.');
   const clean=danCloudCleanPayload(records);
   const payload={records:clean};
   if(baseRevision!==undefined&&baseRevision!==null&&Number.isFinite(+baseRevision))payload.baseRevision=+baseRevision;
@@ -4808,7 +4808,7 @@ function employeeCloudApply(response){
 }
 function authRender(mode='login',notice='',noticeType='error'){
   const root=$('authContent'); if(!root)return;
-  const heading='دخول الموظف', subtitle='سجّل الدخول بالبريد أو الهاتف أو الاسم أو رمز المستخدم وكلمة المرور التي حددها المالك عبر السحابة';
+  const heading='دخول الموظف', subtitle='سجّل الدخول بالبريد أو الهاتف أو الاسم أو رمز المستخدم وكلمة المرور التي حددها المالك عبر الخادم';
   const noticeMarkup=notice?`<p class="auth${noticeType==='success'?'Success':'Error'}" role="alert">${esc(notice)}</p>`:'';
   const form=`<form id="authForm" class="authCard" novalidate>${authField('البريد الإلكتروني أو الهاتف أو الاسم أو رمز المستخدم','identity','أدخل البريد أو الهاتف أو الاسم أو الرمز','uiUser',authDraft.identity||'', 'text', true)}${authField('كلمة مرور الموظف','password','أدخل كلمة المرور','uiLock',authDraft.password||'', 'password', true)}${noticeMarkup}<button class="authSubmit" type="submit">دخول الموظف ←</button></form>`;
   root.innerHTML=`<div class="authBrand">${authLogo()}<h1>${heading}</h1><p>${subtitle}</p></div>${form}`;
@@ -4858,7 +4858,7 @@ async function employeeCloudRefreshAccessToken(){
   return session
 }
 async function employeeCloudAutoLogin(saved){
-  authRender('login','جارٍ استعادة جلسة الدخول من السحابة...','success');
+  authRender('login','جارٍ استعادة جلسة الدخول من الخادم...','success');
   try{
     await employeeCloudRefreshAccessToken();
     const response=await danCloudRefreshSnapshot();
@@ -13598,11 +13598,11 @@ async function employeeCloudSyncCycle(silent=true){
     employeeCloudLastSyncAt=new Date().toISOString();
     if(!employeePageAllowed(tab))tab='home';
     if((changedText||beforeProfile!==afterProfile)&&sharedSyncCanRerender())render();
-    if(!silent)$('msg').textContent='تم تحديث البيانات من السحابة.';
+    if(!silent)$('msg').textContent='تم تحديث البيانات من الخادم.';
     return true
   }catch(error){
     if(employeeCloudAuthError(error)){authLock('انتهت الجلسة أو أُوقف الحساب. سجّل الدخول للمتابعة.');return false}
-    if(!silent)$('msg').textContent=error?.message||'تعذّر تحديث البيانات من السحابة.';
+    if(!silent)$('msg').textContent=error?.message||'تعذّر تحديث البيانات من الخادم.';
     return false
   }finally{employeeCloudSyncing=false}
 }
