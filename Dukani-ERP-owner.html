@@ -4860,25 +4860,32 @@ async function cloudPublishInternal(silent=false){
   updateOwnerCloudStatus();
   return true
 }
-async function ownerCloudBackfillProductImages(){
+async function ownerCloudBackfillProductImages(publish=true){
   if(!ownerCloud.connected||!authLogged||!ready)return false;
   let changed=false;
+  const next=[];
   for(const p of items){
-    if(!p||p.type!=='prod'||!Array.isArray(p.files)||!p.files.length)continue;
+    if(!p||p.type!=='prod'||!Array.isArray(p.files)||!p.files.length){next.push(p);continue}
+    if(!p.files.some(f=>f&&!f.url&&f.id)){next.push(p);continue}
+    const files=[];let pChanged=false;
     for(const f of p.files){
-      if(!f||f.url)continue;
+      if(!f||f.url||!f.id){files.push(f);continue}
+      let blob=null;try{blob=await attachmentStore('readonly',store=>store.get(f.id),'productFiles')}catch{}
+      if(!blob){files.push(f);continue}
       try{
-        let blob=null;try{blob=await attachmentStore('readonly',store=>store.get(f.id),'productFiles')}catch{}
-        if(!blob)continue;
-        f.url=await danCloudUploadFile(blob,'productFiles',f.name);
-        changed=true
-      }catch{}
+        const url=await danCloudUploadFile(blob,'productFiles',f.name);
+        files.push({...f,url});pChanged=true;changed=true
+      }catch{files.push(f)}
     }
+    if(pChanged)next.push({...p,files});else next.push(p)
   }
   if(changed){
-    try{localStorage.setItem(storageKey,JSON.stringify(items))}catch{}
-    snapshot=JSON.stringify(items);
-    try{await cloudPublishInternal(true)}catch{}
+    const text=JSON.stringify(next);
+    try{localStorage.setItem(storageKey,text)}catch{warn('تعذّر حفظ روابط الصور على الجهاز.');return false}
+    snapshot=text;items=next;
+    try{writeSharedSyncPayload()}catch{}
+    if(publish){try{await cloudPublishInternal(true)}catch{}}
+    if(authLogged&&sharedSyncCanRerender()&&typeof tab!=='undefined'&&['prod','productView'].includes(tab))render();
   }
   return changed
 }
@@ -5011,6 +5018,7 @@ async function ownerCloudSyncRemote(silent=true){
     const result=await ownerCloudPullEmployeeChanges(true);
     if(!result.changes.length)return false;
     if(result.changed){
+      await ownerCloudBackfillProductImages(false);
       await cloudPublishInternal(true);
       ownerCloud.message='تم استلام تعديلات الموظفين ومزامنتها.';
       ownerCloud.error='';
@@ -5216,7 +5224,10 @@ function ownerCloudSchedulePublish(delay=1200){
   ownerCloudPublishTimer=setTimeout(async()=>{
     ownerCloudPublishTimer=0;
     if(!ownerCloud.connected||!ready||!authLogged)return;
-    try{await cloudPublishInternal(true)}
+    try{
+      await ownerCloudBackfillProductImages(false);
+      await cloudPublishInternal(true)
+    }
     catch(error){ownerCloud.error=error?.message||'تعذّر نشر البيانات تلقائيًا.';updateOwnerCloudStatus()}
   },delay)
 }
@@ -8238,7 +8249,7 @@ function bindProductForm(form){
     form.inert=true;
     try{
       if(added.length)await attachmentStore('readwrite',store=>added.forEach(f=>store.put(f.file,f.id)),'productFiles');
-      if(typeof ownerCloud!=='undefined'&&ownerCloud.connected)await uploadAttachmentFiles(files,'productFiles');
+      if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){try{await uploadAttachmentFiles(files,'productFiles')}catch{}}
       record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
       if(!form.isConnected){removeAttachments(added,'productFiles');return}
       if(!commit(current?items.map(x=>x===current?record:x):[...items,record])){

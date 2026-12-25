@@ -13545,10 +13545,40 @@ async function employeeCloudPushPending(){
   }
   return {applied:totalApplied,rejected:rejectedItems}
 }
+async function employeeCloudBackfillProductImages(){
+  if(!employeeEdition||!authLogged||!danCloudAccessToken||!Array.isArray(items))return 0;
+  let uploaded=0,changed=false;
+  const next=[];
+  for(const p of items){
+    if(!p||p.type!=='prod'||!Array.isArray(p.files)||!p.files.length){next.push(p);continue}
+    if(!p.files.some(f=>f&&!f.url&&f.id)){next.push(p);continue}
+    const files=[];let pChanged=false;
+    for(const f of p.files){
+      if(!f||f.url||!f.id){files.push(f);continue}
+      let blob=null;
+      try{blob=await attachmentStore('readonly',store=>store.get(f.id),'productFiles')}catch{}
+      if(!blob){files.push(f);continue}
+      try{
+        const url=await danCloudUploadFile(blob,'productFiles',f.name);
+        files.push({...f,url});pChanged=true;uploaded++
+      }catch{files.push(f)}
+    }
+    if(pChanged){changed=true;next.push({...p,files})}else next.push(p)
+  }
+  if(changed){
+    const previous=items,text=JSON.stringify(next);
+    try{localStorage.setItem(storageKey,text)}catch{return uploaded}
+    snapshot=text;items=next;
+    employeeCloudQueueChanges(previous,next);
+    try{writeSharedSyncPayload()}catch{}
+  }
+  return uploaded
+}
 async function employeeCloudSyncCycle(silent=true){
   if(!employeeEdition||!authLogged||employeeCloudSyncing)return false;
   employeeCloudSyncing=true;
   try{
+    await employeeCloudBackfillProductImages();
     await employeeCloudPushPending();
     if(employeeCloudOutboxRead().length)await employeeCloudPushPending();
     if(employeeCloudOutboxRead().length)return false;
