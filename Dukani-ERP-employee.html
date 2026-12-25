@@ -4355,20 +4355,94 @@ try{
 <dialog id="chartAccountDialog" aria-labelledby="chartAccountTitle" aria-describedby="chartAccountContext"><form id="chartAccountForm" novalidate></form></dialog>
 <script id="dan-cloud-client">
 /* DAN Cloud client (Supabase). Same config for the owner and employee apps. */
-const DAN_CLOUD_CONFIG={url:'https://gfzfmrtomjggkopzwyab.supabase.co',anonKey:'sb_publishable_b5xxR3qkhiF1ce7FAOn5-w_Nw0nxwR5'};
+const DAN_GITHUB_CONFIG_URLS=['https://vyjgfr26-ux.github.io/dukani-erp/server.json','https://raw.githubusercontent.com/vyjgfr26-ux/dukani-erp/main/server.json'];
+const DAN_FALLBACK_SERVER='https://8088-cb-bd7f258623df.simularbox.app';
+const DAN_ORIGIN_SERVER=(()=>{try{const o=String(location.origin||'');return /^https?:\/\//i.test(o)&&!/^https?:\/\/(?:[^/]+\.)?github\.io(?::|$)/i.test(o)&&!/^https?:\/\/appassets\.androidplatform\.net(?::|$)/i.test(o)?o:''}catch{return ''}})();
+const DAN_LOCAL_SERVER=DAN_ORIGIN_SERVER||DAN_FALLBACK_SERVER;
+const DAN_CLOUD_CONFIG={url:DAN_LOCAL_SERVER,anonKey:'local-dukani-server-key-000000000000000000'};
 let danCloudAccessToken='',danCloudUser=null;
 const danCloudOwnerSessionKey='dukani.owner.cloud.session.v1';
-const danCloudConfigured=()=>/^https:\/\/[^\s/]+\.supabase\.co$/.test(String(DAN_CLOUD_CONFIG.url||''))&&String(DAN_CLOUD_CONFIG.anonKey||'').length>20;
+const danCloudConfigured=()=>/^https?:\/\/[^\s/]+/i.test(String(DAN_CLOUD_CONFIG.url||''))&&String(DAN_CLOUD_CONFIG.anonKey||'').length>20;
+let danCloudServerResolved=!!DAN_ORIGIN_SERVER,danCloudServerPromise=null,danCloudServerUpdated=false;
+async function danCloudEnsureServerUrl(force=false){
+  if(force){danCloudServerResolved=false;danCloudServerPromise=null}
+  if(danCloudServerResolved)return String(DAN_CLOUD_CONFIG.url||'');
+  if(danCloudServerPromise)return danCloudServerPromise;
+  danCloudServerPromise=(async()=>{
+    let ok=false;
+    for(const source of DAN_GITHUB_CONFIG_URLS){
+      try{
+        const response=await fetch(source+'?t='+Date.now(),{cache:'no-store'});
+        if(!response.ok)continue;
+        const data=await response.json();
+        const url=String(data?.url||'').trim().replace(/\/+$/,'');
+        if(/^https?:\/\//i.test(url)){
+          if(url!==DAN_CLOUD_CONFIG.url){DAN_CLOUD_CONFIG.url=url;danCloudServerUpdated=true}
+          ok=true;break
+        }
+      }catch{}
+    }
+    if(ok)danCloudServerResolved=true;
+    danCloudServerPromise=null;
+    return String(DAN_CLOUD_CONFIG.url||'')
+  })();
+  return danCloudServerPromise
+}
+function danCloudResolveUrl(url){const value=String(url||'');if(!value)return '';if(/^(?:https?:)?\/\//i.test(value)||/^data:/i.test(value))return value;if(value.startsWith('/'))return String(DAN_CLOUD_CONFIG.url||'').replace(/\/+$/,'')+value;return value}
+async function danCloudUploadFile(file,collection='productFiles',fileName=''){
+  if(!danCloudAccessToken)throw Error('يلزم تسجيل دخول المالك إلى الخادم.');
+  const name=String(fileName||file?.name||'file');
+  const requestUpload=async base=>{
+    try{
+      return await fetch(base+'/api/upload?collection='+encodeURIComponent(collection)+'&name='+encodeURIComponent(name),{
+        method:'POST',
+        headers:{apikey:DAN_CLOUD_CONFIG.anonKey,Authorization:'Bearer '+danCloudAccessToken,'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(name)},
+        body:file
+      })
+    }catch(cause){const error=Error('تعذّر الاتصال بالخادم لرفع الملف.');error.network=true;error.cause=cause;throw error}
+  };
+  let base=String(await danCloudEnsureServerUrl()||'').replace(/\/+$/,'');
+  let response;
+  try{response=await requestUpload(base)}
+  catch(error){
+    if(DAN_ORIGIN_SERVER)throw error;
+    const next=String(await danCloudEnsureServerUrl(true)||'').replace(/\/+$/,'');
+    if(!next||next===base)throw error;
+    response=await requestUpload(next)
+  }
+  const text=await response.text();let body=null;try{body=text?JSON.parse(text):null}catch{body=null}
+  if(!response.ok||!body?.url)throw Error(body?.error||'تعذّر رفع الملف إلى الخادم.');
+  return String(body.url)
+}
+async function uploadAttachmentFiles(files,collection='productFiles'){
+  for(const entry of files||[]){
+    if(!entry||entry.url)continue;
+    let blob=entry.file||null;
+    if(!blob&&entry.id){try{blob=await attachmentStore('readonly',store=>store.get(entry.id),collection)}catch{}}
+    if(blob)entry.url=await danCloudUploadFile(blob,collection,entry.name);
+  }
+}
 function danCloudReadJson(key){try{const value=JSON.parse(localStorage.getItem(key)||'null');return value&&typeof value==='object'?value:null}catch{return null}}
 function danCloudWriteJson(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
 function danCloudRemove(key){try{localStorage.removeItem(key)}catch{}}
 async function danCloudFetch(path,options={},token=danCloudAccessToken){
-  if(!danCloudConfigured())throw Error('لم يتم إعداد خادم Supabase بعد.');
+  await danCloudEnsureServerUrl();
+  if(!danCloudConfigured())throw Error('لم يتم إعداد خادم البيانات بعد.');
   const headers={apikey:DAN_CLOUD_CONFIG.anonKey,'Content-Type':'application/json',...(options.headers||{})};
   if(token)headers.Authorization='Bearer '+token;
+  const request=async()=>{
+    try{return await fetch(DAN_CLOUD_CONFIG.url+path,{...options,headers})}
+    catch(cause){const error=Error('تعذّر الاتصال بالخادم. تحقق من الاتصال ثم أعد المحاولة.');error.network=true;error.cause=cause;throw error}
+  };
   let response;
-  try{response=await fetch(DAN_CLOUD_CONFIG.url+path,{...options,headers})}
-  catch(cause){const error=Error('تعذّر الاتصال بالإنترنت أو بخادم Supabase. تحقق من الاتصال ثم أعد المحاولة.');error.network=true;error.cause=cause;throw error}
+  try{response=await request()}
+  catch(error){
+    if(DAN_ORIGIN_SERVER)throw error;
+    const before=DAN_CLOUD_CONFIG.url;
+    await danCloudEnsureServerUrl(true);
+    if(DAN_CLOUD_CONFIG.url===before)throw error;
+    response=await request()
+  }
   const text=await response.text();let body=null;try{body=text?JSON.parse(text):null}catch{body={message:text}}
   if(!response.ok){
     const raw=String(body?.error||body?.msg||body?.message||body?.error_description||body?.details||'تعذّر الاتصال بالخادم.');
@@ -6002,7 +6076,7 @@ function pointCatalog(device){
     ${groups.length?`<div class="chips"><button class="on" data-product-group="">الكل</button>${groups.map(g=>`<button data-product-group="${esc(g)}">${esc(g)}</button>`).join('')}</div>`:''}
     <div class="posProducts">${products.map(p=>{
       const photo=device.images&&p.files?.find(f=>/\.(png|jpe?g)$/i.test(f.name));
-      const image=photo?`<img alt="" data-product-photo="${esc(photo.id)}">`:device.images&&p.image?`<img alt="" src="${esc(p.image)}">`:'';
+      const image=photo?`<img alt="" data-product-photo="${esc(photo.id)}" data-product-photo-url="${esc(photo.url||'')}">`:device.images&&p.image?`<img alt="" src="${esc(danCloudResolveUrl(p.image))}">`:'';
       return `<button data-product="${esc(p.id)}" data-group="${esc(p[key])}">${image}${esc(p.name)}<br><small>${money(productPrice(p,nv.priceList))}</small></button>`
     }).join('')}</div>
     <button class="dash" data-add="prod">+ إضافة منتج</button></div>`
@@ -6422,8 +6496,10 @@ function openShiftEditor(id){
 }
 async function productPreview(img,entry){
   try{
-    const blob=entry.file||await attachmentStore('readonly',store=>store.get(entry.id),'productFiles');
-    if(!img.isConnected||!blob)return;
+    if(entry?.url){if(!img.isConnected)return;img.onerror=()=>{img.hidden=true};img.src=danCloudResolveUrl(entry.url);return}
+    const blob=entry?.file||await attachmentStore('readonly',store=>store.get(entry.id),'productFiles');
+    if(!img.isConnected)return;
+    if(!blob){img.hidden=true;return}
     const url=URL.createObjectURL(blob);
     img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url
   }catch{img.hidden=true}
@@ -6462,10 +6538,11 @@ function bindAttachments(files,input,list,error,collection){
     if(d.downloadFile!==undefined){
       const entry=files[+d.downloadFile];
       try{
-        const blob=entry.file||await attachmentStore('readonly',store=>store.get(entry.id),collection);
-        if(!blob)throw Error();
-        const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=entry.name;link.click();
-        setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+        let blob=null;try{blob=entry.file||await attachmentStore('readonly',store=>store.get(entry.id),collection)}catch{}
+        const url=blob?URL.createObjectURL(blob):(entry.url?danCloudResolveUrl(entry.url):'');
+        if(!url)throw Error();
+        const link=document.createElement('a');link.href=url;link.download=entry.name;link.click();
+        if(blob)setTimeout(()=>URL.revokeObjectURL(url),30000)
       }catch{error.textContent='تعذّر فتح المرفق على هذا الجهاز.'}
     }
   };
@@ -7504,7 +7581,8 @@ function bindProductCardImages(){
   const rows=new Map(products().map(p=>[p.id,p]));
   for(const img of document.querySelectorAll('#productResults [data-product-thumb]')){
     const p=rows.get(img.dataset.productThumb);if(!p)continue;
-    const photo=(p.files||[]).find(file=>/\.(png|jpe?g)$/i.test(file.name)),remote=/^https?:\/\//i.test(String(p.image||''))?p.image:'';
+    const photo=(p.files||[]).find(file=>/\.(png|jpe?g)$/i.test(file.name));
+    const remote=photo&&photo.url?danCloudResolveUrl(photo.url):(/^https?:\/\//i.test(String(p.image||''))?p.image:'');
     const placeholder=img.nextElementSibling;
     const display=(url,revoke=false)=>{
       if(!img.isConnected){if(revoke)URL.revokeObjectURL(url);return}
@@ -7585,7 +7663,12 @@ function startProductPermit(p,kind){
 async function copyProductFromView(p){
   const origin=productViewId;
   try{
-    const files=await Promise.all((p.files||[]).map(async file=>{const blob=await attachmentStore('readonly',store=>store.get(file.id),'productFiles');if(!blob)throw Error();return {id:makeId(),name:file.name,file:blob}}));
+    const files=await Promise.all((p.files||[]).map(async file=>{
+      let blob=null;try{blob=await attachmentStore('readonly',store=>store.get(file.id),'productFiles')}catch{}
+      if(blob)return {id:makeId(),name:file.name,file:blob};
+      if(file.url)return {id:makeId(),name:file.name,url:file.url};
+      throw Error();
+    }));
     if(tab!=='productView'||productViewId!==origin)return;
     const names=new Set(products().map(record=>customerKey(record.name)));
     let name='نسخة من '+p.name,n=2;while(names.has(customerKey(name)))name='نسخة من '+p.name+' '+n++;
@@ -7642,7 +7725,7 @@ function bindProductDetail(){
   document.querySelector('[data-product-detail-copy]').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{await copyProductFromView(p)}finally{if(button.isConnected)button.disabled=false}};
   document.querySelector('[data-product-detail-delete]').onclick=()=>deleteProductFromView(p);
   const photo=(p.files||[]).find(f=>/\.(png|jpe?g)$/i.test(f.name));
-  const remote=/^https?:\/\//i.test(String(p.image||''))?p.image:'';
+  const remote=photo&&photo.url?danCloudResolveUrl(photo.url):(/^https?:\/\//i.test(String(p.image||''))?p.image:'');
   const display=(url,revoke=false)=>{if(!img.isConnected){if(revoke)URL.revokeObjectURL(url);return}img.onload=()=>{img.hidden=false;notice.hidden=true;if(revoke)URL.revokeObjectURL(url)};img.onerror=()=>{if(revoke)URL.revokeObjectURL(url);img.hidden=true;notice.hidden=false;notice.textContent='تعذّر تحميل صورة المنتج.'};img.src=url};
   if(photo){
     notice.textContent='جارٍ تحميل صورة المنتج…';
@@ -7650,7 +7733,13 @@ function bindProductDetail(){
   }else if(remote)display(remote);
   for(const button of document.querySelectorAll('[data-product-file]'))button.onclick=async()=>{
     const file=(p.files||[]).find(f=>f.id===button.dataset.productFile);if(!file)return;
-    try{const blob=await attachmentStore('readonly',store=>store.get(file.id),'productFiles');if(!blob)throw Error();const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch{const error=$('productDetailFileError');if(error)error.textContent='تعذّر فتح المرفق على هذا الجهاز.'}
+    try{
+      let blob=null;try{blob=await attachmentStore('readonly',store=>store.get(file.id),'productFiles')}catch{}
+      const url=blob?URL.createObjectURL(blob):(file.url?danCloudResolveUrl(file.url):'');
+      if(!url)throw Error();
+      const link=document.createElement('a');link.href=url;link.download=file.name;link.click();
+      if(blob)setTimeout(()=>URL.revokeObjectURL(url),30000)
+    }catch{const error=$('productDetailFileError');if(error)error.textContent='تعذّر فتح المرفق على هذا الجهاز.'}
   }
 }
 let productPage;
@@ -7784,7 +7873,7 @@ function bindProductForm(form){
     if(ev.target.tagName==='SELECT')preview()
   };
   bindAttachments(files,$('productFiles'),$('productFileList'),$('productFileError'),'productFiles');
-  form._persistFiles=()=>files.map(({id,name})=>({id,name}));
+  form._persistFiles=()=>files.map(({id,name,url})=>url?{id,name,url}:{id,name});
   form.onsubmit=async ev=>{
     ev.preventDefault();if(form.inert)return;
     const action=ev.submitter?.value;toggleMenu();
@@ -7803,7 +7892,7 @@ function bindProductForm(form){
     if(+data.openingQty>0&&!data.warehouse)return fail('اختر مستودع المخزون الافتتاحي.',el.warehouse);
     if(!data.state)data.state='active';
     if(data.warranty!=='custom')data.warrantyMonths=data.warranty;
-    const record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name})=>({id,name}))};
+    const record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
     const added=files.filter(f=>f.file),removed=(current?.files||[]).filter(f=>!files.some(file=>file.id===f.id));
     form.inert=true;
     try{
@@ -13250,7 +13339,7 @@ function render(){
   if(tab==='prod')bindProducts();
   if(tab==='productEdit')bindProductForm($('productForm'));
   if(tab==='productView')bindProductDetail();
-  if(tab==='new')for(const img of document.querySelectorAll('[data-product-photo]'))productPreview(img,{id:img.dataset.productPhoto});
+  if(tab==='new')for(const img of document.querySelectorAll('[data-product-photo]'))productPreview(img,{id:img.dataset.productPhoto,url:img.dataset.productPhotoUrl});
   if(tab==='new'&&nv?.sec==='note'&&$('noteEditor')){
     const readSaleNotes=bindClientNotes({notesHtml:nv.notesHtml||'',notes:nv.note||''});
     $('noteEditor').setAttribute('aria-placeholder','ملاحظات إضافية');
@@ -14298,6 +14387,7 @@ syncIconLabels(document);
 syncNetworkState();
 applyTheme();
 if(employeeEdition){local();authBoot();}else{const restored=authBoot();local();if(restored)authUnlock();}
+if(typeof danCloudEnsureServerUrl==='function')danCloudEnsureServerUrl().then(()=>{if(danCloudServerUpdated&&ready&&typeof render==='function')render()}).catch(()=>{});
 </script>
 <script id="sheetjs-mini">
 /* SheetJS CE 0.20.3, Apache-2.0
