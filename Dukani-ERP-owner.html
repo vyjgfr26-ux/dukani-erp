@@ -8234,7 +8234,8 @@ function bindProductForm(form){
     for(const k in data)data[k]=data[k].trim();
     data.altBarcodes=fields.getAll('alternative').map(v=>v.trim()).filter(Boolean);
     const fail=(text,field)=>{$('productError').textContent=text;if(field)field.focus();else scrollTo(0,0)};
-    const others=products().filter(x=>x!==current);
+    const currentId=String(current?.id||'');
+    const others=products().filter(x=>x!==current&&String(x?.id||'')!==currentId);
     if(!data.name)return fail('أدخل اسم المنتج.',el.name);
     if(others.some(x=>customerKey(x.name)===customerKey(data.name)))return fail('اسم المنتج مسجّل مسبقًا.',el.name);
     if(!data.sku)data.sku=String(num).padStart(5,'0');
@@ -8252,7 +8253,14 @@ function bindProductForm(form){
       if(typeof ownerCloud!=='undefined'&&ownerCloud.connected){try{await uploadAttachmentFiles(files,'productFiles')}catch{}}
       record={...current,...data,type:'prod',num,id:current?.id||makeId(),date:current?.date||day(new Date()),active:data.state==='active',files:files.map(({id,name,url})=>url?{id,name,url}:{id,name})};
       if(!form.isConnected){removeAttachments(added,'productFiles');return}
-      if(!commit(current?items.map(x=>x===current?record:x):[...items,record])){
+      const recordId=String(record?.id||current?.id||'');
+      let next;
+      if(current||recordId){
+        let found=false;
+        next=items.map(x=>{ if(x===current||(recordId&&String(x?.id||'')===recordId)){found=true; return record;} return x;});
+        if(!found) next=[...items,record];
+      }else next=[...items,record];
+      if(!commit(next)){
         removeAttachments(added,'productFiles');return fail($('msg').textContent||'تعذّر حفظ المنتج.')
       }
       removeAttachments(removed,'productFiles')
