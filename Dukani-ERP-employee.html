@@ -6071,6 +6071,32 @@ function pointCatalog(device){
     }).join('')}</div>
     <button class="dash" data-add="prod">+ إضافة منتج</button></div>`
 }
+
+function openSaleProductPicker(lineIndex){
+  const dialog=$('permitDialog');
+  const list=saleProducts(saleDevice());
+  const renderList=(term='')=>{
+    const k=customerKey(term);
+    const rows=list.filter(p=>!k||[p.name,p.sku,productNumber(p),...productBarcodes(p)].some(v=>customerKey(v).includes(k))).slice(0,80);
+    return rows.length?`<div style="display:grid;gap:8px;max-height:50vh;overflow:auto;margin-top:10px">${rows.map(p=>`<button type="button" class="dash" data-pick-sale-product="${esc(p.id)}" data-pick-line="${lineIndex}" style="justify-content:space-between;text-align:right"><span><strong>${esc(p.name)}</strong><br><small>${esc(p.sku||productNumber(p))} · ${esc(p.category||'عام')}</small></span><b style="color:var(--acc)">${money(productPrice(p,nv?.priceList||'amount'))}</b></button>`).join('')}</div>`:`<div class="muted" style="padding:14px 0">لا توجد منتجات مطابقة.</div>`;
+  };
+  dialog.innerHTML=`<div style="padding:4px"><div class="row" style="justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px"><h3 style="margin:0">اختيار منتج</h3><button type="button" id="closeSalePick" class="muted">إغلاق</button></div><input id="salePickSearch" type="search" placeholder="ابحث باسم المنتج أو الكود أو الباركود..." style="width:100%"><div id="salePickList">${renderList('')}</div></div>`;
+  dialog.showModal();
+  $('closeSalePick').onclick=()=>dialog.close();
+  const search=$('salePickSearch');
+  search.oninput=()=>{$('salePickList').innerHTML=renderList(search.value)};
+  search.focus();
+  dialog.onclick=ev=>{
+    const btn=ev.target.closest('[data-pick-sale-product]');
+    if(!btn) return;
+    const p=list.find(x=>x.id===btn.dataset.pickSaleProduct);
+    const i=+btn.dataset.pickLine;
+    if(!p||!nv||!nv.lines[i]) return;
+    Object.assign(nv.lines[i],{p:p.name,pr:productPrice(p,nv.priceList)});
+    dialog.close();
+    render();
+  };
+}
 function addProduct(p){
   const device=saleDevice();if(!device||!p)return;
   const empty=nv.lines.find(l=>!l.p&&!+l.pr),same=nv.lines.find(l=>l.p===p.name&&+l.pr===productPrice(p,nv.priceList)&&!+l.d&&!l.batch&&!l.expiry);
@@ -6091,7 +6117,7 @@ function editor(){
   function editLine(l,i){
     const stockInfo=stockStates[i]||null,kind=stockInfo?.kind||'',stock=kind==='out'?stockInfo:null,stockMsg=stock?saleStockMessage(stock):'',stockTitle=stockInfo?stockStateTitle(stockInfo):'';
     const fields=[
-      [prefs.hideName,`<div class="prod"${stockTitle?` title="${esc(stockTitle)}"`:''}>${f('المنتج','p','text',i,`list="pl" placeholder="البحث عن منتج..."${stock?' aria-invalid="true"':''}`)}<span class="stockLine" aria-hidden="true"></span><span class="stockFlag" role="img" aria-label="${esc(stockTitle)}"${stockTitle?` title="${esc(stockTitle)}"`:''}>${glyph('alertCircle')}</span></div>`],
+      [prefs.hideName,`<div class="prod"${stockTitle?` title="${esc(stockTitle)}"`:''}><div style="display:flex;gap:6px;align-items:end">${f('المنتج','p','text',i,`list="pl" placeholder="البحث عن منتج..."${stock?' aria-invalid="true"':''}`)}<button type="button" class="dash" data-pick-product="${i}" style="min-height:42px;padding:0 10px;white-space:nowrap">اختيار</button></div><span class="stockLine" aria-hidden="true"></span><span class="stockFlag" role="img" aria-label="${esc(stockTitle)}"${stockTitle?` title="${esc(stockTitle)}"`:''}>${glyph('alertCircle')}</span></div>`],
       [prefs.hideQty,f('الكمية','q','number',i,stock?'aria-invalid="true"':'')],
       [prefs.hidePrice,f('السعر','pr','number',i,device?.allowPrice===false?'readonly':'')]
     ];
@@ -13846,6 +13872,7 @@ document.onclick=e=>{
     document.querySelectorAll('[data-product-group]').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('[data-product]').forEach(x=>x.hidden=!!d.productGroup&&x.dataset.group!==d.productGroup)
   }
+  else if(d.pickProduct!==undefined){openSaleProductPicker(+d.pickProduct)}
   else if(d.product)addProduct(saleProducts(saleDevice()).find(p=>p.id===d.product))
   else if(d.nextSale){$('dlg').close();posAction({posSale:d.nextSale})}
   else if(d.resume){
@@ -13954,7 +13981,11 @@ document.oninput=e=>{
         $('salePrices').value=nv.priceList
       }
     }
-    if(k==='p'){const p=saleProducts(saleDevice()).find(x=>x.name===el.value);if(p){o.pr=productPrice(p,nv.priceList);document.querySelector(`[data-k="pr"][data-i="${i}"]`).value=o.pr}}
+    if(k==='p'){
+      const list=saleProducts(saleDevice()),term=el.value.trim();
+      const p=list.find(x=>x.name===term)||list.find(x=>x.sku&&String(x.sku)===term)||list.find(x=>productBarcodes(x).includes(barcodeText(term)));
+      if(p){o.p=p.name;o.pr=productPrice(p,nv.priceList);const pr=document.querySelector(`[data-k="pr"][data-i="${i}"]`);if(pr)pr.value=o.pr;const pn=document.querySelector(`[data-k="p"][data-i="${i}"]`);if(pn&&pn.value!==p.name)pn.value=p.name}
+    }
     if(k==='expiry')$('msg').textContent=el.value&&el.value<day(new Date())?'تنبيه: تاريخ انتهاء الدفعة مضى.':'';
     if((k==='days'||k==='date')&&nv.date){const date=new Date(nv.date+'T12:00');date.setDate(date.getDate()+(nv.days===''?30:+nv.days));nv.due=day(date);document.querySelector('[data-k="due"]').value=nv.due}
     calc();return;
@@ -13981,14 +14012,19 @@ document.onchange=e=>{const ds=e.target.dataset;
     for(const l of nv.lines){const p=products.find(x=>x.name===l.p);if(p)l.pr=productPrice(p,nv.priceList)}render();return
   }
   const {k:nk,i:ni}=e.target.dataset;if(nk==='p'&&tab==='new'){
-    const device=saleDevice();if(device?.scanner===false)return;
-    const code=barcodeText(e.target.value),matches=barcodeMatches(saleProducts(device),code);
+    const device=saleDevice();
+    const code=barcodeText(e.target.value),productsList=saleProducts(device);
+    const term=e.target.value.trim();
+    const byName=productsList.find(x=>x.name===term)||productsList.find(x=>x.sku&&String(x.sku)===term)||productsList.find(x=>productBarcodes(x).includes(code));
+    const byCode=code.length>=(device?.minLength||3)?barcodeMatches(productsList,code):[];
     const select=p=>{Object.assign(nv.lines[+ni],{p:p.name,pr:productPrice(p,nv.priceList)});render()};
-    if(matches.length===1)select(matches[0]);
-    else if(matches.length>1){
+    if(byName){select(byName);return}
+    if(device?.scanner===false)return;
+    if(byCode.length===1)select(byCode[0]);
+    else if(byCode.length>1){
       Object.assign(nv.lines[+ni],{p:'',pr:0});e.target.value='';
       document.querySelector(`[data-k="pr"][data-i="${ni}"]`).value=0;calc();
-      showBarcodeDialog([[code,matches]],select)
+      showBarcodeDialog([[code,byCode]],select)
     }
     return
   }
