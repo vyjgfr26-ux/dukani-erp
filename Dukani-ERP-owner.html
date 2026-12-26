@@ -7947,7 +7947,10 @@ function bindProductCardImages(){
   }
 }
 function productsPage(){
-  const rows=filteredProducts(),extra=!!(fl.category||fl.brand);
+  const rows=filteredProducts(),extra=!!(fl.category||fl.brand),levels=stockLevels();
+  const totalSale=rows.reduce((s,p)=>s+(+p.amount||0),0);
+  const totalStockValue=rows.reduce((s,p)=>{const qty=levels.get(p.id)??(+p.openingQty||0);return s+((+p.amount||0)*qty)},0);
+  const totalQty=rows.reduce((s,p)=>s+(levels.get(p.id)??(+p.openingQty||0)),0);
   const by=(key,label)=>`<label>${label}<select data-f="${key}"><option value="">الكل</option>${[...new Set(products().map(p=>p[key]).filter(Boolean))].map(v=>`<option ${fl[key]===v?'selected':''} value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`;
   return `<section class="customers products"><div class="customerTitle"><div><h1>إدارة المنتجات</h1><small>إدارة ومتابعة المنتجات</small></div>
     <div class="customerTools"><button id="exportProducts">${glyph('upload')}تصدير إكسل</button><button id="importProducts">${glyph('upload')}استيراد ملف إكسل</button><input id="productFile" type="file" accept=".xlsx,.csv" hidden><button id="refreshProducts">${glyph('renew')}تحديث</button>
@@ -7961,12 +7964,29 @@ function productsPage(){
     <div class="customerExtras" id="productExtras" ${fl.more?'':'hidden'}>${by('category','التصنيف')}${by('brand','العلامة التجارية')}<button data-clear="1">مسح الفلاتر</button></div>
     <small id="productCount" aria-live="polite">${rows.length} نتيجة</small></div>
     <div class="productHead"><h2 id="productsTotal">المنتجات (${rows.length})</h2><div class="row"><button id="productLabels">${glyph('barcode')}طباعة ملصقات باركود</button><button id="duplicateProducts" aria-haspopup="dialog" aria-controls="barcodeDialog">الباركودات المكررة</button></div></div>
+    <div class="purStats" id="productStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0 0 14px">
+      <div class="card stat"><span class="muted">عدد المنتجات</span><b id="productsCountStat">${rows.length}</b></div>
+      <div class="card stat"><span class="muted">إجمالي أسعار البيع</span><b id="productsSaleStat">${money(totalSale)}</b></div>
+      <div class="card stat"><span class="muted">إجمالي الكميات</span><b id="productsQtyStat">${esc(+totalQty.toFixed(3))}</b></div>
+      <div class="card stat"><span class="muted">قيمة المخزون (بسعر البيع)</span><b id="productsValueStat">${money(totalStockValue)}</b></div>
+    </div>
     <div id="productResults">${productResults(rows)}</div></section>`
 }
 function bindProducts(){
+  const refreshProductStats=rows=>{
+    const levels=stockLevels();
+    const totalSale=rows.reduce((s,p)=>s+(+p.amount||0),0);
+    const totalStockValue=rows.reduce((s,p)=>{const qty=levels.get(p.id)??(+p.openingQty||0);return s+((+p.amount||0)*qty)},0);
+    const totalQty=rows.reduce((s,p)=>s+(levels.get(p.id)??(+p.openingQty||0)),0);
+    const set=(id,v)=>{const el=$(id);if(el)el.textContent=v};
+    set('productsCountStat',String(rows.length));
+    set('productsSaleStat',money(totalSale));
+    set('productsQtyStat',String(+totalQty.toFixed(3)));
+    set('productsValueStat',money(totalStockValue));
+  };
   $('productSearch').oninput=ev=>{
     q=ev.target.value;pg=0;armed='';const rows=filteredProducts();
-    $('productCount').textContent=rows.length+' نتيجة';$('productsTotal').textContent=`المنتجات (${rows.length})`;$('productResults').innerHTML=productResults(rows);bindProductCardImages()
+    $('productCount').textContent=rows.length+' نتيجة';$('productsTotal').textContent=`المنتجات (${rows.length})`;$('productResults').innerHTML=productResults(rows);refreshProductStats(rows);bindProductCardImages()
   };
   $('productFilters').onclick=()=>{fl.more=!fl.more;$('productExtras').hidden=!fl.more;$('productFilters').setAttribute('aria-expanded',String(fl.more))};
   const choices=$('productChoices'),toggle=show=>{choices.hidden=!show;$('productAdd').setAttribute('aria-expanded',String(show))};
